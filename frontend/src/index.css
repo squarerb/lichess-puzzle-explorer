@@ -923,3 +923,63 @@ input[type='text'] {
   height: 100%;
   background: var(--felt);
 }
+
+.welcome-banner {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--brass);
+  border-radius: 10px;
+  padding: 18px 44px 18px 20px;
+  margin-bottom: 20px;
+}
+
+.welcome-banner-title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  margin-bottom: 6px;
+}
+
+.welcome-banner-text {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ivory-dim);
+  line-height: 1.5;
+  max-width: 680px;
+}
+
+.welcome-banner-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: none;
+  border: none;
+  color: var(--ivory-dim);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.welcome-banner-close:hover {
+  color: var(--ivory);
+}
+
+@media (max-width: 480px) {
+  .welcome-banner {
+    padding: 14px 38px 14px 14px;
+    margin-bottom: 16px;
+  }
+
+  .welcome-banner-title {
+    font-size: 0.95rem;
+  }
+
+  .welcome-banner-text {
+    font-size: 0.8rem;
+  }
+
+  .welcome-banner-close {
+    top: 10px;
+    right: 8px;
+  }
+}

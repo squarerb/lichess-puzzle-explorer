@@ -8,6 +8,7 @@ import AuthStatus from './components/AuthStatus'
 import AuthPanel from './components/AuthPanel'
 import Modal from './components/Modal'
 import ThemeToggle from './components/ThemeToggle'
+import WelcomeBanner from './components/WelcomeBanner'
 import { getAllPuzzles, filterPuzzles, pickRandom } from './lib/puzzleData'
 import { loadStats, syncStatsOnSignIn, clearSyncedUsers, setSyncUser } from './lib/stats'
 import { useAuthSession } from './lib/useAuthSession'
@@ -104,6 +105,7 @@ export default function App() {
       <div className="app-body">
         {tab === 'Browse' && (
           <>
+            <WelcomeBanner />
             <FilterPanel filters={filters} setFilters={setFilters} resultCount={filtered.length} />
             <PuzzleList puzzles={filtered} onSelect={openPuzzle} />
           </>
@@ -124,4 +126,3 @@ export default function App() {
     </div>
   )
 }
-
