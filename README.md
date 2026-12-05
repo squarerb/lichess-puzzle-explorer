@@ -3,7 +3,7 @@
 **[Live demo →](https://squarerb.github.io/lichess-puzzle-explorer/)**
 
 An interactive chess tactics trainer built on the full [Lichess puzzle
-database](https://database.lichess.org/#puzzles) — browse and filter over
+database](https://database.lichess.org/#puzzles) , browse and filter over
 30,000 puzzles by theme and rating, solve them on a real interactive board,
 and track your progress over time.
 
@@ -24,7 +24,7 @@ and track your progress over time.
 
 ## Why I built this
 
-I wanted a personal puzzle explorer — a way to browse and drill chess tactics
+I wanted a personal puzzle explorer, a way to browse and drill chess tactics
 by theme and rating instead of just taking whatever puzzle Lichess serves up
 next. The trickiest part was working within a fully static site: no backend
 meant figuring out how to turn a multi-million-row database into something a
@@ -41,7 +41,7 @@ with nothing but `localStorage`.
 The full Lichess puzzle database (~6M puzzles, updated regularly by Lichess)
 is too large to ship directly to a static site. `data-prep/build_dataset.py`
 downloads it, filters by rating and popularity, caps the count per theme, and
-shards it into JSON files the frontend loads on demand — turning a multi-GB
+shards it into JSON files the frontend loads on demand, turning a multi-GB
 dataset into a fast, static-hostable site.
 
 ## Running it locally
