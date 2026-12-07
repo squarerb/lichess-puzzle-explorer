@@ -9,22 +9,32 @@ import { themeDescription } from '../lib/themeGlossary'
 // puzzle automatically resets to its starting position.
 const WRONG_MOVE_RESET_MS = 1000
 
-// The square a wrong move landed on, read by BoardSquare below. Passed via
-// context so BoardSquare can stay a stable module-level component (if it
-// were redefined on every render, react-chessboard would remount every
-// square each time).
-const WrongSquareContext = createContext(null)
+// Delay before the opponent's automatic reply, long enough for the
+// correct-move tick to register.
+const REPLY_DELAY_MS = 500
+
+// The square the last player move landed on and whether it was right:
+// { square, kind: 'correct' | 'wrong' }. Read by BoardSquare via context so
+// BoardSquare can stay a stable module-level component (if it were
+// redefined on every render, react-chessboard would remount every square).
+const MoveMarkContext = createContext(null)
 
 const BoardSquare = forwardRef(function BoardSquare({ children, square, style }, ref) {
-  const wrongSquare = useContext(WrongSquareContext)
-  const isWrong = square === wrongSquare
+  const mark = useContext(MoveMarkContext)
+  const kind = mark?.square === square ? mark.kind : null
   return (
-    <div ref={ref} style={style} className={isWrong ? 'square-wrong' : undefined}>
+    <div ref={ref} style={style} className={kind ? `square-${kind}` : undefined}>
       {children}
-      {isWrong && <span className="wrong-move-cross" aria-label="Wrong move" />}
+      {kind === 'wrong' && <span className="move-mark move-mark-wrong" aria-label="Wrong move" />}
+      {kind === 'correct' && <span className="move-mark move-mark-correct" aria-label="Correct move" />}
     </div>
   )
 })
+
+function isPromotionMove(game, from, to) {
+  if (!game) return false
+  return game.moves({ square: from, verbose: true }).some((m) => m.to === to && m.promotion)
+}
 
 function sampleWithoutReplacement(arr, n) {
   const pool = [...arr]
@@ -51,7 +61,7 @@ function moveToUci(move) {
 // Lichess puzzle convention: `fen` is the position BEFORE moves[0].
 // moves[0] is auto-played as the "setup" move, then the player must find
 // moves[1], the opponent auto-replies with moves[2], and so on.
-export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
+export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, nextLabel = 'Next puzzle' }) {
   const gameRef = useRef(null)
   const [fen, setFen] = useState('')
   const [moveIndex, setMoveIndex] = useState(1)
@@ -63,23 +73,27 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
   const [hintUsedThisPuzzle, setHintUsedThisPuzzle] = useState(false)
   const [moveHistory, setMoveHistory] = useState([])
   const [selectedSquare, setSelectedSquare] = useState(null)
-  const [wrongSquare, setWrongSquare] = useState(null)
+  const [moveMark, setMoveMark] = useState(null)
+  const [pendingPromotion, setPendingPromotion] = useState(null) // { from, to } for click-to-move
   const resetTimerRef = useRef(null)
+  const replyTimerRef = useRef(null)
 
-  function clearResetTimer() {
-    if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current)
-      resetTimerRef.current = null
-    }
+  // Cancels the pending wrong-move auto-reset and opponent reply, so neither
+  // can fire into a puzzle that has since been reset or replaced.
+  function clearTimers() {
+    clearTimeout(resetTimerRef.current)
+    clearTimeout(replyTimerRef.current)
+    resetTimerRef.current = null
+    replyTimerRef.current = null
   }
 
-  // Don't let a pending auto-reset fire after the board has gone away.
-  useEffect(() => clearResetTimer, [])
+  useEffect(() => clearTimers, [])
 
   useEffect(() => {
     if (!puzzle) return
-    clearResetTimer()
-    setWrongSquare(null)
+    clearTimers()
+    setMoveMark(null)
+    setPendingPromotion(null)
     const game = new Chess(puzzle.fen)
     game.move(uciToMoveObj(puzzle.moves[0]))
     gameRef.current = game
@@ -110,55 +124,57 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
     return sampleWithoutReplacement(candidates, 4)
   }, [puzzle])
 
+  function record(result) {
+    if (resultRecorded) return
+    const updated = recordResult(puzzle, result, { hintUsed: hintUsedThisPuzzle })
+    setResultRecorded(true)
+    onResult?.(updated)
+  }
+
   function finishSolved() {
     setStatus('correct')
-    if (!resultRecorded) {
-      recordResult(puzzle, 'solved', { hintUsed: hintUsedThisPuzzle })
-      setResultRecorded(true)
-    }
+    record('solved')
   }
 
   function finishFailed() {
     setStatus('incorrect')
-    if (!resultRecorded) {
-      recordResult(puzzle, 'failed', { hintUsed: hintUsedThisPuzzle })
-      setResultRecorded(true)
-    }
+    record('failed')
   }
 
   // Shared by both drag-and-drop and click-to-move — attempts the move,
   // checks it against the puzzle's solution, and advances/fails the puzzle
   // accordingly. Returns true if a move was accepted as a legal chess move
   // (right OR wrong for the puzzle), false if it was illegal and rejected.
-  function attemptMove(sourceSquare, targetSquare) {
-    if (status !== 'thinking' || !gameRef.current) return false
+  function attemptMove(sourceSquare, targetSquare, promotion = 'q') {
+    if (status !== 'thinking' || !gameRef.current || replyTimerRef.current) return false
     const game = gameRef.current
     const expected = puzzle.moves[moveIndex]
 
     let move
     try {
-      move = game.move({ from: sourceSquare, to: targetSquare, promotion: 'q' })
+      move = game.move({ from: sourceSquare, to: targetSquare, promotion })
     } catch {
       return false
     }
     if (!move) return false
 
-    const playedUci = moveToUci(move)
-    if (playedUci !== expected && move.from + move.to !== expected.slice(0, 4)) {
+    // Exact UCI match, so promoting to the wrong piece counts as a miss.
+    if (moveToUci(move) !== expected) {
       // Wrong solution move: leave it on the board briefly so the cross and
       // shake show on the square it landed on, mark the attempt failed, then
       // reset to the puzzle start unless "Try again" is clicked first.
       setFen(game.fen())
-      setWrongSquare(move.to)
+      setMoveMark({ square: move.to, kind: 'wrong' })
       setHintSquare(null)
       finishFailed()
-      clearResetTimer()
+      clearTimers()
       resetTimerRef.current = setTimeout(retry, WRONG_MOVE_RESET_MS)
       return true
     }
 
     setFen(game.fen())
     setMoveHistory(game.history())
+    setMoveMark({ square: move.to, kind: 'correct' })
     setHintSquare(null) // clear any hint highlight once a move is played
     setHintShownThisMove(false) // and re-enable the hint button for the next move in this puzzle
     const nextIndex = moveIndex + 1
@@ -170,13 +186,15 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
     }
 
     // opponent's automatic reply
-    setTimeout(() => {
+    replyTimerRef.current = setTimeout(() => {
+      replyTimerRef.current = null
       const reply = puzzle.moves[nextIndex]
       game.move(uciToMoveObj(reply))
       setFen(game.fen())
       setMoveHistory(game.history())
       setMoveIndex(nextIndex + 1)
-    }, 350)
+      setMoveMark(null)
+    }, REPLY_DELAY_MS)
 
     return true
   }
@@ -185,6 +203,22 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
     const accepted = attemptMove(sourceSquare, targetSquare)
     if (accepted) setSelectedSquare(null)
     return accepted
+  }
+
+  // Drag-and-drop promotions open react-chessboard's piece picker on their
+  // own; click-to-move promotions open it through pendingPromotion.
+  function onPromotionCheck(sourceSquare, targetSquare) {
+    return status === 'thinking' && isPromotionMove(gameRef.current, sourceSquare, targetSquare)
+  }
+
+  // piece is e.g. 'wN', or undefined when the picker is dismissed.
+  function onPromotionPieceSelect(piece, from, to) {
+    const source = from ?? pendingPromotion?.from
+    const target = to ?? pendingPromotion?.to
+    setPendingPromotion(null)
+    setSelectedSquare(null)
+    if (!piece || !source || !target) return false
+    return attemptMove(source, target, piece[1].toLowerCase())
   }
 
   function pieceColorAt(square) {
@@ -217,6 +251,11 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
       return
     }
 
+    if (isPromotionMove(gameRef.current, selectedSquare, square)) {
+      setPendingPromotion({ from: selectedSquare, to: square })
+      return
+    }
+
     attemptMove(selectedSquare, square)
     setSelectedSquare(null)
   }
@@ -233,8 +272,9 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
 
   function showSolution() {
     if (!gameRef.current || !puzzle) return
-    clearResetTimer()
-    setWrongSquare(null)
+    clearTimers()
+    setMoveMark(null)
+    setPendingPromotion(null)
     const game = new Chess(puzzle.fen)
     for (const uci of puzzle.moves) {
       game.move(uciToMoveObj(uci))
@@ -249,8 +289,9 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
 
   function retry() {
     if (!puzzle) return
-    clearResetTimer()
-    setWrongSquare(null)
+    clearTimers()
+    setMoveMark(null)
+    setPendingPromotion(null)
     const game = new Chess(puzzle.fen)
     game.move(uciToMoveObj(puzzle.moves[0]))
     gameRef.current = game
@@ -273,12 +314,17 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
     )
   }
 
+  // Side to move comes straight from the FEN, so it also flips during the
+  // opponent's automatic reply. The solver always plays `orientation`.
+  const sideToMove = fen.split(' ')[1] === 'b' ? 'black' : 'white'
+  const sideLabel = (c) => (c === 'white' ? 'White' : 'Black')
+
   const statusText =
     status === 'correct'
       ? `Solved${hintUsedThisPuzzle ? ' (hint used)' : ''} — nice tactic.`
       : status === 'incorrect'
         ? 'Not the move. Try again or see the solution.'
-        : 'Find the best move for the side to move.'
+        : `Find the best move for ${sideLabel(orientation)}.`
 
   const squareStyles = {}
   if (hintSquare) {
@@ -295,7 +341,7 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
   return (
     <div className="solve-layout">
       <div className="board-wrap">
-        <WrongSquareContext.Provider value={wrongSquare}>
+        <MoveMarkContext.Provider value={moveMark}>
         <Chessboard
           position={fen}
           onPieceDrop={onPieceDrop}
@@ -307,14 +353,22 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
           customBoardStyle={{ borderRadius: '6px' }}
           customSquareStyles={finalSquareStyles}
           customSquare={BoardSquare}
+          onPromotionCheck={onPromotionCheck}
+          onPromotionPieceSelect={onPromotionPieceSelect}
+          showPromotionDialog={pendingPromotion != null}
+          promotionToSquare={pendingPromotion?.to ?? null}
         />
-        </WrongSquareContext.Provider>
+        </MoveMarkContext.Provider>
       </div>
 
       <div className="solve-side">
         <div className={`solve-status ${status}`}>{statusText}</div>
 
         <div className="solve-meta">
+          <span className="turn-indicator">
+            <span className={`turn-swatch ${sideToMove}`} aria-hidden="true" />
+            {sideLabel(sideToMove)} to move
+          </span>
           <span>rating {puzzle.rating}</span>
           <span>
             move {playerMovesSoFar} / {totalPlayerMoves}
@@ -346,7 +400,7 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
             </>
           )}
           <button className="btn" onClick={onNext} type="button">
-            Next puzzle
+            {nextLabel}
           </button>
         </div>
 

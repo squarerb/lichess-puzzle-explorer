@@ -40,6 +40,8 @@ This follows the Lichess convention: `fen` is the position *before* `moves[0]`. 
 ### Stats and sync (`lib/stats.js`)
 - `localStorage` (key `squarerb:puzzle-stats:v1`) is the primary store. `recordResult` updates counts, streaks, per-theme breakdown, history (capped at 200) and an Elo-style rating estimate. Hinted solves do not change the rating.
 - When a user is signed in (`setSyncUser`), every save also triggers a debounced (800 ms) upsert of the whole stats blob to the Supabase `user_stats` table, plus a `record_solve` RPC call. The RPC feeds tamper-resistant server-side counters, and the community totals in `GlobalStats` (`get_global_stats` RPC) are computed from those counters, not from the jsonb blob.
+- The stats blob also holds `ratingHistory` (one point per active day, for the long-term chart), `review` (spaced-repetition schedule for missed puzzles; logic in `lib/review.js`) and `daily` (first result per day for the daily puzzle; the puzzle is picked by hashing the date in `lib/daily.js`, so it's the same for everyone without a server). New fields must get a default in `defaultStats()`, because old saved blobs are merged over the defaults.
+- The Solve tab has three modes in `App.jsx`: free play (filters, optionally matched to the player's rating via `pickNearRating`), daily and review.
 - `syncStatsOnSignIn` runs once per user per session (tracked in a module-level Set). If local and cloud stats both have progress and disagree, it asks the user with `window.confirm` which copy to keep.
 - The Supabase schema, RLS policies and RPC functions are **not in this repo**; they live in the Supabase project. Network failures in sync paths are swallowed on purpose, because local data is the source of truth.
 

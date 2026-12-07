@@ -3,6 +3,8 @@
 // carry across devices — see setSyncUser() / pullCloudStats() below.
 
 import { supabase } from './supabaseClient'
+import { dateKey, getDailyPuzzle } from './daily'
+import { updateReview } from './review'
 
 export const STORAGE_KEY = 'squarerb:puzzle-stats:v1'
 
@@ -114,7 +116,10 @@ function defaultStats() {
     hintsUsed: 0,
     fastestSolveMs: null,
     byTheme: {}, // theme -> { solved, failed }
-    history: [], // { id, themes, rating, result: 'solved'|'failed', ts, timeMs, hintUsed }
+    history: [], // { id, themes, rating, result: 'solved'|'failed', ts, timeMs, hintUsed, ratingAfter }
+    ratingHistory: [], // { d: 'YYYY-MM-DD', r } — end-of-day rating, one point per active day
+    review: {}, // puzzleId -> { step, due, lapses } — see lib/review.js
+    daily: {}, // 'YYYY-MM-DD' -> 'solved' | 'failed' (first attempt at that day's daily puzzle)
   }
 }
 
@@ -186,8 +191,23 @@ export function recordResult(puzzle, result, { hintUsed = false, timeMs = null }
     ts: Date.now(),
     timeMs,
     hintUsed,
+    ratingAfter: stats.rating,
   })
   stats.history = stats.history.slice(0, 200) // cap history length
+
+  // One rating point per active day, so the long-term chart isn't limited by
+  // the 200-entry history cap.
+  const today = dateKey()
+  const last = stats.ratingHistory[stats.ratingHistory.length - 1]
+  if (last && last.d === today) last.r = stats.rating
+  else stats.ratingHistory.push({ d: today, r: stats.rating })
+  stats.ratingHistory = stats.ratingHistory.slice(-730)
+
+  stats.review = updateReview(stats.review, puzzle.id, solved, hintUsed)
+
+  if (getDailyPuzzle(today)?.id === puzzle.id && !stats.daily[today]) {
+    stats.daily = { ...stats.daily, [today]: result }
+  }
 
   saveStats(stats)
   recordSolveOnServer(solved)

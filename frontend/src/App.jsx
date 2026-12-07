@@ -9,13 +9,43 @@ import AuthPanel from './components/AuthPanel'
 import Modal from './components/Modal'
 import ThemeToggle from './components/ThemeToggle'
 import WelcomeBanner from './components/WelcomeBanner'
-import { getAllPuzzles, filterPuzzles, pickRandom } from './lib/puzzleData'
+import TrainingBar from './components/TrainingBar'
+import { getAllPuzzles, filterPuzzles, pickRandom, pickNearRating, getPuzzleById } from './lib/puzzleData'
+import { dateKey, getDailyPuzzle } from './lib/daily'
+import { dueReviewIds, nextReviewDue, formatDueIn } from './lib/review'
 import { loadStats, syncStatsOnSignIn, clearSyncedUsers, setSyncUser } from './lib/stats'
 import { useAuthSession } from './lib/useAuthSession'
 import { getInitialTheme, applyTheme } from './lib/theme'
 import meta from './data/meta.json'
 
 const TABS = ['Browse', 'Solve', 'Stats']
+const MATCH_RATING_KEY = 'squarerb:match-rating'
+// Puzzles seen this recently are skipped by "Next puzzle" when possible.
+const RECENT_SKIP = 50
+
+function loadMatchRating() {
+  try {
+    return localStorage.getItem(MATCH_RATING_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+// Free-play pick: avoid the current and recently seen puzzles, and stay near
+// the player's rating when that option is on.
+function pickFreePuzzle(pool, stats, currentId, matchRating) {
+  const recent = new Set(stats.history.slice(0, RECENT_SKIP).map((h) => h.id))
+  if (currentId) recent.add(currentId)
+  let candidates = pool.filter((p) => !recent.has(p.id))
+  if (candidates.length === 0) candidates = pool.filter((p) => p.id !== currentId)
+  if (candidates.length === 0) candidates = pool
+  return matchRating ? pickNearRating(candidates, stats.rating) : pickRandom(candidates)
+}
+
+function firstDueReview(stats, excludeId) {
+  const id = dueReviewIds(stats.review).find((x) => x !== excludeId && getPuzzleById(x))
+  return id ? getPuzzleById(id) : null
+}
 
 export default function App() {
   const [tab, setTab] = useState('Browse')
@@ -27,8 +57,10 @@ export default function App() {
     search: '',
   })
   const allPuzzles = useMemo(() => getAllPuzzles(), [])
-  const [activePuzzle, setActivePuzzle] = useState(() => pickRandom(allPuzzles))
   const [stats, setStats] = useState(loadStats)
+  const [matchRating, setMatchRating] = useState(loadMatchRating)
+  const [activePuzzle, setActivePuzzle] = useState(() => pickFreePuzzle(allPuzzles, stats, null, matchRating))
+  const [mode, setMode] = useState('free') // free | daily | review
   const filtered = useMemo(() => filterPuzzles(allPuzzles, filters), [allPuzzles, filters])
   const { session } = useAuthSession()
   const [signInOpen, setSignInOpen] = useState(false)
@@ -57,17 +89,78 @@ export default function App() {
     })
   }, [session])
 
+  // Review items fall due over time, so re-check every 30s while open.
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30000)
+    return () => clearInterval(id)
+  }, [])
+  // Ignore ids no longer in the dataset (e.g. after a data rebuild).
+  const dueCount = useMemo(() => dueReviewIds(stats.review, now).filter((id) => getPuzzleById(id)).length, [stats.review, now])
+  const today = dateKey(new Date(now))
+  const dailyPuzzle = useMemo(() => getDailyPuzzle(today), [today])
+
+  function updateMatchRating(value) {
+    setMatchRating(value)
+    try {
+      localStorage.setItem(MATCH_RATING_KEY, String(value))
+    } catch {
+      // localStorage unavailable — the setting just won't persist
+    }
+  }
+
   function openPuzzle(p) {
+    setMode('free')
     setActivePuzzle(p)
     setTab('Solve')
   }
 
-  function nextPuzzle() {
-    const pool = filtered.length > 0 ? filtered : allPuzzles
-    const p = pickRandom(pool.filter((x) => x.id !== activePuzzle?.id)) || pickRandom(pool)
-    setActivePuzzle(p)
-    setStats(loadStats())
+  function changeMode(next) {
+    const fresh = loadStats()
+    setStats(fresh)
+    setMode(next)
+    if (next === 'daily') setActivePuzzle(dailyPuzzle)
+    else if (next === 'review') setActivePuzzle(firstDueReview(fresh))
+    else setActivePuzzle(pickFreePuzzle(filtered.length > 0 ? filtered : allPuzzles, fresh, null, matchRating))
   }
+
+  function nextPuzzle() {
+    const fresh = loadStats()
+    setStats(fresh)
+    if (mode === 'review') {
+      setActivePuzzle(firstDueReview(fresh, activePuzzle?.id))
+      return
+    }
+    // After the daily puzzle, carry on in free play.
+    if (mode === 'daily') setMode('free')
+    const pool = filtered.length > 0 ? filtered : allPuzzles
+    setActivePuzzle(pickFreePuzzle(pool, fresh, activePuzzle?.id, matchRating))
+  }
+
+  // "Practice" from the Stats page: filter to that theme and start solving.
+  function practiceTheme(theme) {
+    const newFilters = {
+      themes: [theme],
+      search: '',
+      minRating: meta.ratingRange[0],
+      maxRating: meta.ratingRange[1],
+    }
+    setFilters(newFilters)
+    const pool = filterPuzzles(allPuzzles, newFilters)
+    const fresh = loadStats()
+    setStats(fresh)
+    setMode('free')
+    setActivePuzzle(pickFreePuzzle(pool.length > 0 ? pool : allPuzzles, fresh, activePuzzle?.id, matchRating))
+    setTab('Solve')
+  }
+
+  function startReview() {
+    setTab('Solve')
+    changeMode('review')
+  }
+
+  const reviewDone = mode === 'review' && !activePuzzle
+  const nextDue = nextReviewDue(stats.review)
 
   return (
     <div className="app">
@@ -113,13 +206,49 @@ export default function App() {
 
         {tab === 'Solve' && (
           <div style={{ gridColumn: '1 / -1' }}>
-            <PuzzleBoard puzzle={activePuzzle} onNext={nextPuzzle} onSelectPuzzle={openPuzzle} />
+            <TrainingBar
+              mode={mode}
+              onModeChange={changeMode}
+              stats={stats}
+              dueCount={dueCount}
+              dailyResult={stats.daily?.[today]}
+              matchRating={matchRating}
+              onMatchRatingChange={updateMatchRating}
+            />
+            {reviewDone ? (
+              <div className="empty-state">
+                <div className="empty-state-title">All caught up</div>
+                <div>
+                  {nextDue
+                    ? `No missed puzzles are due right now. The next one comes back in ${formatDueIn(nextDue)}.`
+                    : 'Puzzles you miss come back here for review, spaced out over the following days.'}
+                </div>
+                <button className="btn" style={{ marginTop: 16 }} onClick={() => changeMode('free')} type="button">
+                  Back to free play
+                </button>
+              </div>
+            ) : (
+              <PuzzleBoard
+                puzzle={activePuzzle}
+                onNext={nextPuzzle}
+                onSelectPuzzle={openPuzzle}
+                onResult={setStats}
+                nextLabel={mode === 'review' ? (dueCount > 0 ? `Next review (${dueCount})` : 'Finish review') : 'Next puzzle'}
+              />
+            )}
           </div>
         )}
 
         {tab === 'Stats' && (
           <div style={{ gridColumn: '1 / -1' }}>
-            <StatsPanel stats={stats} setStats={setStats} session={session} />
+            <StatsPanel
+              stats={stats}
+              setStats={setStats}
+              session={session}
+              dueCount={dueCount}
+              onPracticeTheme={practiceTheme}
+              onStartReview={startReview}
+            />
           </div>
         )}
       </div>

@@ -2,17 +2,19 @@ import { useRef, useState } from 'react'
 import { exportStats, importStats, resetStats } from '../lib/stats'
 import AuthPanel from './AuthPanel'
 import GlobalStats from './GlobalStats'
+import RatingChart from './RatingChart'
+import ThemeStats from './ThemeStats'
+import { dailyStreak } from '../lib/daily'
+import { formatDueIn, nextReviewDue } from '../lib/review'
 
-export default function StatsPanel({ stats, setStats, session }) {
+export default function StatsPanel({ stats, setStats, session, dueCount, onPracticeTheme, onStartReview }) {
   const fileInputRef = useRef(null)
   const [importError, setImportError] = useState('')
 
   const accuracy = stats.solved + stats.failed > 0 ? Math.round((stats.solved / (stats.solved + stats.failed)) * 100) : 0
 
-  const themeEntries = Object.entries(stats.byTheme)
-    .map(([theme, v]) => ({ theme, ...v, total: v.solved + v.failed }))
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 10)
+  const reviewTotal = Object.keys(stats.review ?? {}).length
+  const nextDue = nextReviewDue(stats.review)
 
   const recentHistory = stats.history.slice(0, 30)
 
@@ -33,6 +35,14 @@ export default function StatsPanel({ stats, setStats, session }) {
     <div className="stats-layout">
       <div className="stats-main">
         <div className="stats-grid">
+          <div className="stat-card">
+            <div className="stat-value">{stats.rating}</div>
+            <div className="stat-label">Rating</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-value">{dailyStreak(stats.daily)}</div>
+            <div className="stat-label">Daily streak</div>
+          </div>
           <div className="stat-card">
             <div className="stat-value">{stats.solved}</div>
             <div className="stat-label">Solved</div>
@@ -59,6 +69,24 @@ export default function StatsPanel({ stats, setStats, session }) {
           </div>
         </div>
 
+        <RatingChart stats={stats} />
+
+        {reviewTotal > 0 && (
+          <div className="focus-card review-card">
+            <div>
+              <div className="focus-card-label">Mistakes to review</div>
+              <div className="focus-card-theme">
+                {dueCount > 0
+                  ? `${dueCount} due now · ${reviewTotal} in the queue`
+                  : `${reviewTotal} in the queue · next due in ${formatDueIn(nextDue)}`}
+              </div>
+            </div>
+            <button className="btn" type="button" onClick={onStartReview} disabled={dueCount === 0}>
+              Start review
+            </button>
+          </div>
+        )}
+
         <div className="filter-section-label">Recent form</div>
         <div className="streak-tray">
           {recentHistory.length === 0 && <span style={{ color: 'var(--ivory-dim)' }}>No puzzles solved yet.</span>}
@@ -70,24 +98,9 @@ export default function StatsPanel({ stats, setStats, session }) {
             ))}
         </div>
 
-        {themeEntries.length > 0 && (
-          <div style={{ marginTop: 24 }}>
-            <div className="filter-section-label">By theme</div>
-            <div className="theme-breakdown">
-              {themeEntries.map(({ theme, solved, total }) => (
-                <div className="theme-row" key={theme}>
-                  <span>{theme}</span>
-                  <div className="theme-bar-track">
-                    <div className="theme-bar-fill" style={{ width: `${(solved / total) * 100}%` }} />
-                  </div>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--ivory-dim)' }}>
-                    {solved}/{total}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <div style={{ marginTop: 24 }}>
+          <ThemeStats byTheme={stats.byTheme} onPractice={onPracticeTheme} />
+        </div>
 
         <div className="btn-row" style={{ marginTop: 24 }}>
           <button className="btn btn-secondary" onClick={exportStats} type="button">
