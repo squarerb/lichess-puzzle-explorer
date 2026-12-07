@@ -10,6 +10,7 @@ import Modal from './components/Modal'
 import ThemeToggle from './components/ThemeToggle'
 import WelcomeBanner from './components/WelcomeBanner'
 import TrainingBar from './components/TrainingBar'
+import PuzzleRush from './components/PuzzleRush'
 import { getAllPuzzles, filterPuzzles, pickRandom, pickNearRating, getPuzzleById } from './lib/puzzleData'
 import { dateKey, getDailyPuzzle } from './lib/daily'
 import { dueReviewIds, nextReviewDue, formatDueIn } from './lib/review'
@@ -33,13 +34,20 @@ function loadMatchRating() {
 
 // Free-play pick: avoid the current and recently seen puzzles, and stay near
 // the player's rating when that option is on.
-function pickFreePuzzle(pool, stats, currentId, matchRating) {
+// The rating to aim at: the theme's own rating when exactly one theme is
+// being practised and has one, otherwise the overall rating.
+function targetRating(stats, filters) {
+  if (filters?.themes?.length === 1) return stats.themeRatings?.[filters.themes[0]] ?? stats.rating
+  return stats.rating
+}
+
+function pickFreePuzzle(pool, stats, currentId, matchRating, target = stats.rating) {
   const recent = new Set(stats.history.slice(0, RECENT_SKIP).map((h) => h.id))
   if (currentId) recent.add(currentId)
   let candidates = pool.filter((p) => !recent.has(p.id))
   if (candidates.length === 0) candidates = pool.filter((p) => p.id !== currentId)
   if (candidates.length === 0) candidates = pool
-  return matchRating ? pickNearRating(candidates, stats.rating) : pickRandom(candidates)
+  return matchRating ? pickNearRating(candidates, target) : pickRandom(candidates)
 }
 
 function firstDueReview(stats, excludeId) {
@@ -55,6 +63,7 @@ export default function App() {
     minRating: meta.ratingRange[0],
     maxRating: meta.ratingRange[1],
     search: '',
+    opening: '',
   })
   const allPuzzles = useMemo(() => getAllPuzzles(), [])
   const [stats, setStats] = useState(loadStats)
@@ -121,7 +130,10 @@ export default function App() {
     setMode(next)
     if (next === 'daily') setActivePuzzle(dailyPuzzle)
     else if (next === 'review') setActivePuzzle(firstDueReview(fresh))
-    else setActivePuzzle(pickFreePuzzle(filtered.length > 0 ? filtered : allPuzzles, fresh, null, matchRating))
+    else if (next === 'free')
+      setActivePuzzle(
+        pickFreePuzzle(filtered.length > 0 ? filtered : allPuzzles, fresh, null, matchRating, targetRating(fresh, filters))
+      )
   }
 
   function nextPuzzle() {
@@ -134,14 +146,16 @@ export default function App() {
     // After the daily puzzle, carry on in free play.
     if (mode === 'daily') setMode('free')
     const pool = filtered.length > 0 ? filtered : allPuzzles
-    setActivePuzzle(pickFreePuzzle(pool, fresh, activePuzzle?.id, matchRating))
+    setActivePuzzle(pickFreePuzzle(pool, fresh, activePuzzle?.id, matchRating, targetRating(fresh, filters)))
   }
 
-  // "Practice" from the Stats page: filter to that theme and start solving.
-  function practiceTheme(theme) {
+  // "Practice" from the Stats page: filter to that theme or opening and
+  // start solving, aimed at the player's rating for it.
+  function practice({ theme = null, opening = '' }) {
     const newFilters = {
-      themes: [theme],
+      themes: theme ? [theme] : [],
       search: '',
+      opening,
       minRating: meta.ratingRange[0],
       maxRating: meta.ratingRange[1],
     }
@@ -150,7 +164,9 @@ export default function App() {
     const fresh = loadStats()
     setStats(fresh)
     setMode('free')
-    setActivePuzzle(pickFreePuzzle(pool.length > 0 ? pool : allPuzzles, fresh, activePuzzle?.id, matchRating))
+    setActivePuzzle(
+      pickFreePuzzle(pool.length > 0 ? pool : allPuzzles, fresh, activePuzzle?.id, matchRating, targetRating(fresh, newFilters))
+    )
     setTab('Solve')
   }
 
@@ -214,8 +230,12 @@ export default function App() {
               dailyResult={stats.daily?.[today]}
               matchRating={matchRating}
               onMatchRatingChange={updateMatchRating}
+              target={targetRating(stats, filters)}
+              targetTheme={filters.themes.length === 1 && stats.themeRatings?.[filters.themes[0]] != null ? filters.themes[0] : null}
             />
-            {reviewDone ? (
+            {mode === 'rush' ? (
+              <PuzzleRush stats={stats} onStatsChange={setStats} onOpenPuzzle={openPuzzle} />
+            ) : reviewDone ? (
               <div className="empty-state">
                 <div className="empty-state-title">All caught up</div>
                 <div>
@@ -246,7 +266,8 @@ export default function App() {
               setStats={setStats}
               session={session}
               dueCount={dueCount}
-              onPracticeTheme={practiceTheme}
+              onPracticeTheme={(theme) => practice({ theme })}
+              onPracticeOpening={(opening) => practice({ opening })}
               onStartReview={startReview}
             />
           </div>

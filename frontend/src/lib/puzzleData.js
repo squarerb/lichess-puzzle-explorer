@@ -24,9 +24,10 @@ export function getMeta() {
   return null
 }
 
-export function filterPuzzles(puzzles, { themes = [], minRating = 0, maxRating = 4000, search = '' } = {}) {
+export function filterPuzzles(puzzles, { themes = [], minRating = 0, maxRating = 4000, search = '', opening = '' } = {}) {
   return puzzles.filter((p) => {
     if (p.rating < minRating || p.rating > maxRating) return false
+    if (opening && p.openingTags[0] !== opening) return false
     if (themes.length > 0 && !themes.some((t) => p.themes.includes(t))) return false
     if (search) {
       const q = search.toLowerCase()
@@ -62,4 +63,28 @@ export function pickNearRating(puzzles, rating) {
   if (puzzles.length === 0) return null
   // Nothing within the widest band: take the closest one.
   return puzzles.reduce((best, p) => (Math.abs(p.rating - rating) < Math.abs(best.rating - rating) ? p : best))
+}
+
+// 'Queens_Gambit_Declined' -> "Queen's Gambit Declined"-ish display name.
+export function openingName(tag) {
+  return tag.replace(/_/g, ' ').replace(/\b(Queens|Kings)\b/g, (m) => m.slice(0, -1) + "'s")
+}
+
+// Opening families (first openingTag) with enough puzzles to be worth
+// filtering by, most common first.
+const MIN_OPENING_PUZZLES = 20
+let openingFamilies = null
+
+export function getOpeningFamilies() {
+  if (openingFamilies) return openingFamilies
+  const counts = new Map()
+  for (const p of getAllPuzzles()) {
+    const family = p.openingTags[0]
+    if (family) counts.set(family, (counts.get(family) ?? 0) + 1)
+  }
+  openingFamilies = [...counts.entries()]
+    .filter(([, n]) => n >= MIN_OPENING_PUZZLES)
+    .sort((a, b) => b[1] - a[1])
+    .map(([tag, count]) => ({ tag, count }))
+  return openingFamilies
 }

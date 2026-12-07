@@ -5,6 +5,7 @@
 import { supabase } from './supabaseClient'
 import { dateKey, getDailyPuzzle } from './daily'
 import { updateReview } from './review'
+import { getPuzzleById } from './puzzleData'
 
 export const STORAGE_KEY = 'squarerb:puzzle-stats:v1'
 
@@ -120,6 +121,10 @@ function defaultStats() {
     ratingHistory: [], // { d: 'YYYY-MM-DD', r } — end-of-day rating, one point per active day
     review: {}, // puzzleId -> { step, due, lapses } — see lib/review.js
     daily: {}, // 'YYYY-MM-DD' -> 'solved' | 'failed' (first attempt at that day's daily puzzle)
+    themeRatings: {}, // theme -> Elo-style rating from unhinted attempts at puzzles with that theme
+    byOpening: {}, // opening family (first openingTag) -> { solved, failed }
+    rushBest: 0, // best Puzzle Rush score
+    rushRuns: [], // { ts, score, attempted } — most recent first, capped
   }
 }
 
@@ -132,12 +137,61 @@ export function eloDelta(currentRating, puzzleRating, solved, k = 24) {
   return Math.round(k * (score - expected))
 }
 
+// Theme ratings move faster than the overall rating, since each theme sees
+// far fewer attempts.
+const THEME_K = 32
+
+export function openingFamily(puzzle) {
+  return puzzle.openingTags?.[0] ?? null
+}
+
+function applyThemeRatings(stats, themes, puzzleRating, solved) {
+  for (const theme of themes) {
+    // A theme starts from the player's overall rating, not a flat 1200, so
+    // a strong player's first miss in a theme doesn't make it look weak.
+    const current = stats.themeRatings[theme] ?? stats.rating
+    const next = current + eloDelta(current, puzzleRating, solved, THEME_K)
+    stats.themeRatings[theme] = Math.min(3000, Math.max(400, next))
+  }
+}
+
+// Blobs saved before theme ratings and opening counts existed get them
+// rebuilt from the (capped) history, so returning players see them at once.
+function migrate(stats, raw) {
+  let changed = false
+  const chronological = stats.history.slice().reverse()
+  if (raw.themeRatings === undefined) {
+    stats.themeRatings = {}
+    for (const h of chronological) {
+      if (!h.hintUsed) applyThemeRatings(stats, h.themes, h.rating, h.result === 'solved')
+    }
+    changed = true
+  }
+  if (raw.byOpening === undefined) {
+    stats.byOpening = {}
+    for (const h of chronological) {
+      const puzzle = getPuzzleById(h.id)
+      const family = puzzle && openingFamily(puzzle)
+      if (!family) continue
+      if (!stats.byOpening[family]) stats.byOpening[family] = { solved: 0, failed: 0 }
+      stats.byOpening[family][h.result === 'solved' ? 'solved' : 'failed'] += 1
+    }
+    changed = true
+  }
+  return changed
+}
+
 export function loadStats() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return defaultStats()
     const parsed = JSON.parse(raw)
-    return { ...defaultStats(), ...parsed }
+    const stats = { ...defaultStats(), ...parsed }
+    if (migrate(stats, parsed)) {
+      // Local only: the next real save pushes the migrated blob to the cloud.
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stats))
+    }
+    return stats
   } catch {
     return defaultStats()
   }
@@ -161,7 +215,7 @@ export function recordResult(puzzle, result, { hintUsed = false, timeMs = null }
     stats.solved += 1
     stats.currentStreak += 1
     stats.bestStreak = Math.max(stats.bestStreak, stats.currentStreak)
-    if (timeMs != null && (stats.fastestSolveMs == null || timeMs < stats.fastestSolveMs)) {
+    if (!hintUsed && timeMs != null && (stats.fastestSolveMs == null || timeMs < stats.fastestSolveMs)) {
       stats.fastestSolveMs = timeMs
     }
   } else {
@@ -174,6 +228,7 @@ export function recordResult(puzzle, result, { hintUsed = false, timeMs = null }
   } else {
     // Hinted solves don't move the rating estimate — you were assisted,
     // so it wouldn't be an honest signal of your own solving strength.
+    applyThemeRatings(stats, puzzle.themes, puzzle.rating, solved)
     stats.rating += eloDelta(stats.rating, puzzle.rating, solved)
     stats.rating = Math.min(3000, Math.max(400, stats.rating))
   }
@@ -181,6 +236,12 @@ export function recordResult(puzzle, result, { hintUsed = false, timeMs = null }
   for (const theme of puzzle.themes) {
     if (!stats.byTheme[theme]) stats.byTheme[theme] = { solved: 0, failed: 0 }
     stats.byTheme[theme][result === 'solved' ? 'solved' : 'failed'] += 1
+  }
+
+  const family = openingFamily(puzzle)
+  if (family) {
+    if (!stats.byOpening[family]) stats.byOpening[family] = { solved: 0, failed: 0 }
+    stats.byOpening[family][solved ? 'solved' : 'failed'] += 1
   }
 
   stats.history.unshift({
@@ -211,6 +272,16 @@ export function recordResult(puzzle, result, { hintUsed = false, timeMs = null }
 
   saveStats(stats)
   recordSolveOnServer(solved)
+  return stats
+}
+
+// Puzzle Rush runs are kept apart from the regular stats: they don't move
+// ratings, streaks or the review queue.
+export function recordRushRun(score, attempted) {
+  const stats = loadStats()
+  stats.rushBest = Math.max(stats.rushBest, score)
+  stats.rushRuns = [{ ts: Date.now(), score, attempted }, ...stats.rushRuns].slice(0, 50)
+  saveStats(stats)
   return stats
 }
 

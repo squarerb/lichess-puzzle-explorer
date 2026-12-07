@@ -913,6 +913,32 @@ input[type='text'] {
   font-size: 0.85rem;
 }
 
+.theme-row.with-rating {
+  grid-template-columns: 150px 1fr 96px 84px auto;
+}
+
+.theme-row-rating {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--brass-bright);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.theme-row-delta {
+  margin-left: 5px;
+  font-size: 0.68rem;
+  color: var(--ivory-dim);
+}
+
+.theme-row-delta.down {
+  color: var(--ember-bright);
+}
+
+.theme-row-delta.up {
+  color: var(--felt-bright);
+}
+
 .theme-row-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1395,6 +1421,10 @@ input[type='text'] {
     row-gap: 4px;
   }
 
+  .theme-row.with-rating {
+    grid-template-columns: minmax(0, 1fr) 70px 70px auto;
+  }
+
   .theme-row .theme-bar-track {
     grid-column: 1 / -1;
     grid-row: 2;
@@ -1483,4 +1513,123 @@ input[type='text'] {
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+.filter-select {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--ivory);
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+}
+
+/* ---------- Puzzle Rush ---------- */
+
+.rush-card {
+  max-width: 560px;
+  margin: 24px auto;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 28px 24px;
+}
+
+.rush-title {
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  margin-bottom: 8px;
+}
+
+.rush-text {
+  color: var(--ivory-dim);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+
+.rush-text strong {
+  color: var(--brass-bright);
+  font-family: var(--font-mono);
+}
+
+.rush-score {
+  font-family: var(--font-mono);
+  font-size: 3.4rem;
+  font-weight: 600;
+  color: var(--brass-bright);
+  line-height: 1.1;
+  margin-bottom: 6px;
+}
+
+.rush-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+  text-align: left;
+}
+
+.rush-result {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ember);
+  border-radius: 6px;
+  padding: 5px 8px;
+  color: var(--ivory-dim);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.rush-result.solved {
+  border-left-color: var(--felt);
+}
+
+.rush-result:hover {
+  border-color: var(--brass);
+}
+
+.rush-result-rating {
+  color: var(--ivory);
+}
+
+.rush-hud {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+
+.rush-hud-value {
+  font-family: var(--font-mono);
+  font-size: 1.6rem;
+  font-weight: 600;
+  color: var(--brass-bright);
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+}
+
+.rush-lives {
+  gap: 6px;
+}
+
+.life {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--felt);
+}
+
+.life.lost {
+  background: var(--surface-3);
 }

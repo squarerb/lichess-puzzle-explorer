@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import meta from '../data/meta.json'
+import { getOpeningFamilies, openingName } from '../lib/puzzleData'
 
 const DEBOUNCE_MS = 120
 
@@ -102,6 +103,25 @@ export default function FilterPanel({ filters, setFilters, resultCount }) {
         </div>
         <input type="range" min={dbMin} max={dbMax} value={localMin} onChange={onMinChange} />
         <input type="range" min={dbMin} max={dbMax} value={localMax} onChange={onMaxChange} />
+      </div>
+
+      <div>
+        <label className="filter-section-label" htmlFor="opening-filter" style={{ display: 'block' }}>
+          Opening
+        </label>
+        <select
+          id="opening-filter"
+          className="filter-select"
+          value={filters.opening}
+          onChange={(e) => setFilters((f) => ({ ...f, opening: e.target.value }))}
+        >
+          <option value="">Any opening</option>
+          {getOpeningFamilies().map(({ tag, count }) => (
+            <option key={tag} value={tag}>
+              {openingName(tag)} ({count})
+            </option>
+          ))}
+        </select>
       </div>
 
       <div>

@@ -2,7 +2,17 @@ import { dailyStreak } from '../lib/daily'
 
 // Mode switcher above the board: free play (filters + optional rating
 // matching), today's daily puzzle, and the mistake-review queue.
-export default function TrainingBar({ mode, onModeChange, stats, dueCount, dailyResult, matchRating, onMatchRatingChange }) {
+export default function TrainingBar({
+  mode,
+  onModeChange,
+  stats,
+  dueCount,
+  dailyResult,
+  matchRating,
+  onMatchRatingChange,
+  target,
+  targetTheme,
+}) {
   const streak = dailyStreak(stats.daily)
 
   return (
@@ -39,12 +49,22 @@ export default function TrainingBar({ mode, onModeChange, stats, dueCount, daily
           Review mistakes
           {dueCount > 0 && <span className="training-badge warn">{dueCount}</span>}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'rush'}
+          className={`training-mode${mode === 'rush' ? ' active' : ''}`}
+          onClick={() => onModeChange('rush')}
+        >
+          Puzzle Rush
+          {stats.rushBest > 0 && <span className="training-badge">best {stats.rushBest}</span>}
+        </button>
       </div>
 
       {mode === 'free' && (
         <label className="training-option">
           <input type="checkbox" checked={matchRating} onChange={(e) => onMatchRatingChange(e.target.checked)} />
-          Match my rating ({stats.rating})
+          Match my {targetTheme ? `${targetTheme} ` : ''}rating ({target})
         </label>
       )}
     </div>

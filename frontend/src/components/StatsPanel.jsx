@@ -3,11 +3,13 @@ import { exportStats, importStats, resetStats } from '../lib/stats'
 import AuthPanel from './AuthPanel'
 import GlobalStats from './GlobalStats'
 import RatingChart from './RatingChart'
-import ThemeStats from './ThemeStats'
+import BreakdownStats from './BreakdownStats'
+import { themeDescription } from '../lib/themeGlossary'
+import { openingName } from '../lib/puzzleData'
 import { dailyStreak } from '../lib/daily'
 import { formatDueIn, nextReviewDue } from '../lib/review'
 
-export default function StatsPanel({ stats, setStats, session, dueCount, onPracticeTheme, onStartReview }) {
+export default function StatsPanel({ stats, setStats, session, dueCount, onPracticeTheme, onPracticeOpening, onStartReview }) {
   const fileInputRef = useRef(null)
   const [importError, setImportError] = useState('')
 
@@ -60,6 +62,14 @@ export default function StatsPanel({ stats, setStats, session, dueCount, onPract
             <div className="stat-label">Hints used</div>
           </div>
           <div className="stat-card">
+            <div className="stat-value">{stats.fastestSolveMs != null ? `${(stats.fastestSolveMs / 1000).toFixed(1)}s` : '—'}</div>
+            <div className="stat-label">Fastest solve</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-value">{stats.rushBest || '—'}</div>
+            <div className="stat-label">Rush best</div>
+          </div>
+          <div className="stat-card">
             <div className="stat-value">{stats.currentStreak}</div>
             <div className="stat-label">Current streak</div>
           </div>
@@ -99,7 +109,24 @@ export default function StatsPanel({ stats, setStats, session, dueCount, onPract
         </div>
 
         <div style={{ marginTop: 24 }}>
-          <ThemeStats byTheme={stats.byTheme} onPractice={onPracticeTheme} />
+          <BreakdownStats
+            title="By theme"
+            counts={stats.byTheme}
+            ratings={stats.themeRatings}
+            overallRating={stats.rating}
+            describe={themeDescription}
+            onPractice={onPracticeTheme}
+          />
+        </div>
+
+        <div style={{ marginTop: 24 }}>
+          <BreakdownStats
+            title="By opening"
+            counts={stats.byOpening}
+            overallRating={stats.rating}
+            label={openingName}
+            onPractice={onPracticeOpening}
+          />
         </div>
 
         <div className="btn-row" style={{ marginTop: 24 }}>

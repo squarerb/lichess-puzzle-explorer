@@ -8,6 +8,8 @@ import { themeDescription } from '../lib/themeGlossary'
 // How long a wrong move stays on the board (cross + shake) before the
 // puzzle automatically resets to its starting position.
 const WRONG_MOVE_RESET_MS = 1000
+// Pause on a solved rush puzzle before the next one loads.
+const RUSH_SOLVED_PAUSE_MS = 450
 
 // Delay before the opponent's automatic reply, long enough for the
 // correct-move tick to register.
@@ -61,7 +63,20 @@ function moveToUci(move) {
 // Lichess puzzle convention: `fen` is the position BEFORE moves[0].
 // moves[0] is auto-played as the "setup" move, then the player must find
 // moves[1], the opponent auto-replies with moves[2], and so on.
-export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, nextLabel = 'Next puzzle' }) {
+// rush: Puzzle Rush mode. Results aren't recorded to stats, there's no hint
+// or retry, and the puzzle ends after one miss: onPuzzleEnd('solved' |
+// 'failed') fires once the feedback has shown. `children` renders at the top
+// of the side column (the rush HUD).
+export default function PuzzleBoard({
+  puzzle,
+  onNext,
+  onSelectPuzzle,
+  onResult,
+  nextLabel = 'Next puzzle',
+  rush = false,
+  onPuzzleEnd,
+  children,
+}) {
   const gameRef = useRef(null)
   const [fen, setFen] = useState('')
   const [moveIndex, setMoveIndex] = useState(1)
@@ -75,6 +90,9 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
   const [selectedSquare, setSelectedSquare] = useState(null)
   const [moveMark, setMoveMark] = useState(null)
   const [pendingPromotion, setPendingPromotion] = useState(null) // { from, to } for click-to-move
+  const [missed, setMissed] = useState(false) // missed at least once on this puzzle
+  const [solveTimeMs, setSolveTimeMs] = useState(null)
+  const startTimeRef = useRef(0)
   const resetTimerRef = useRef(null)
   const replyTimerRef = useRef(null)
 
@@ -107,6 +125,9 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
     setMoveHistory(game.history())
     setSelectedSquare(null)
     setOrientation(game.turn() === 'w' ? 'white' : 'black')
+    setMissed(false)
+    setSolveTimeMs(null)
+    startTimeRef.current = Date.now()
   }, [puzzle])
 
   const totalPlayerMoves = useMemo(() => {
@@ -124,20 +145,26 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
     return sampleWithoutReplacement(candidates, 4)
   }, [puzzle])
 
+  // Only the first result on a puzzle counts, and its time runs from when the
+  // puzzle appeared.
   function record(result) {
-    if (resultRecorded) return
-    const updated = recordResult(puzzle, result, { hintUsed: hintUsedThisPuzzle })
+    if (resultRecorded || rush) return
+    const timeMs = Date.now() - startTimeRef.current
+    const updated = recordResult(puzzle, result, { hintUsed: hintUsedThisPuzzle, timeMs })
     setResultRecorded(true)
     onResult?.(updated)
   }
 
   function finishSolved() {
     setStatus('correct')
+    if (!resultRecorded && !missed) setSolveTimeMs(Date.now() - startTimeRef.current)
     record('solved')
+    if (rush) replyTimerRef.current = setTimeout(() => onPuzzleEnd?.('solved'), RUSH_SOLVED_PAUSE_MS)
   }
 
   function finishFailed() {
     setStatus('incorrect')
+    setMissed(true)
     record('failed')
   }
 
@@ -168,7 +195,9 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
       setHintSquare(null)
       finishFailed()
       clearTimers()
-      resetTimerRef.current = setTimeout(retry, WRONG_MOVE_RESET_MS)
+      resetTimerRef.current = rush
+        ? setTimeout(() => onPuzzleEnd?.('failed'), WRONG_MOVE_RESET_MS * 0.7)
+        : setTimeout(retry, WRONG_MOVE_RESET_MS)
       return true
     }
 
@@ -319,12 +348,19 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
   const sideToMove = fen.split(' ')[1] === 'b' ? 'black' : 'white'
   const sideLabel = (c) => (c === 'white' ? 'White' : 'Black')
 
+  const timeText = solveTimeMs != null ? ` in ${(solveTimeMs / 1000).toFixed(1)}s` : ''
   const statusText =
     status === 'correct'
-      ? `Solved${hintUsedThisPuzzle ? ' (hint used)' : ''} — nice tactic.`
+      ? missed
+        ? 'Solved on a retry.'
+        : `Solved${timeText}${hintUsedThisPuzzle ? ' (hint used)' : ''} — nice tactic.`
       : status === 'incorrect'
-        ? 'Not the move. Try again or see the solution.'
-        : `Find the best move for ${sideLabel(orientation)}.`
+        ? rush
+          ? 'Missed.'
+          : 'Not the move. Try again or see the solution.'
+        : missed
+          ? `Not quite. Have another go for ${sideLabel(orientation)}, or see the solution.`
+          : `Find the best move for ${sideLabel(orientation)}.`
 
   const squareStyles = {}
   if (hintSquare) {
@@ -362,6 +398,7 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
       </div>
 
       <div className="solve-side">
+        {children}
         <div className={`solve-status ${status}`}>{statusText}</div>
 
         <div className="solve-meta">
@@ -375,6 +412,7 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
           </span>
         </div>
 
+        {!rush && (
         <div className="theme-tag-list">
           {puzzle.themes.map((t) => (
             <span key={t} className="theme-tag" title={themeDescription(t)}>
@@ -382,11 +420,19 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
             </span>
           ))}
         </div>
+        )}
 
+        {!rush && (
         <div className="btn-row">
           {status === 'thinking' && (
             <button className="btn btn-secondary" onClick={showHint} type="button" disabled={hintShownThisMove}>
               {hintShownThisMove ? 'Hint shown' : 'Hint'}
+            </button>
+          )}
+          {/* After a miss the board resets itself, but the solution stays one click away. */}
+          {status === 'thinking' && missed && (
+            <button className="btn btn-secondary" onClick={showSolution} type="button">
+              Show solution
             </button>
           )}
           {status === 'incorrect' && (
@@ -403,7 +449,9 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
             {nextLabel}
           </button>
         </div>
+        )}
 
+        {!rush && (
         <div className="info-grid">
           <div className="side-card">
             <div className="filter-section-label">Moves played</div>
@@ -469,6 +517,7 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle, onResult, 
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   )
