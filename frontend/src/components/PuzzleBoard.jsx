@@ -1,9 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, forwardRef, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import { recordResult } from '../lib/stats'
 import { getAllPuzzles } from '../lib/puzzleData'
 import { themeDescription } from '../lib/themeGlossary'
+
+// How long a wrong move stays on the board (cross + shake) before the
+// puzzle automatically resets to its starting position.
+const WRONG_MOVE_RESET_MS = 1000
+
+// The square a wrong move landed on, read by BoardSquare below. Passed via
+// context so BoardSquare can stay a stable module-level component (if it
+// were redefined on every render, react-chessboard would remount every
+// square each time).
+const WrongSquareContext = createContext(null)
+
+const BoardSquare = forwardRef(function BoardSquare({ children, square, style }, ref) {
+  const wrongSquare = useContext(WrongSquareContext)
+  const isWrong = square === wrongSquare
+  return (
+    <div ref={ref} style={style} className={isWrong ? 'square-wrong' : undefined}>
+      {children}
+      {isWrong && <span className="wrong-move-cross" aria-label="Wrong move" />}
+    </div>
+  )
+})
 
 function sampleWithoutReplacement(arr, n) {
   const pool = [...arr]
@@ -42,9 +63,23 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
   const [hintUsedThisPuzzle, setHintUsedThisPuzzle] = useState(false)
   const [moveHistory, setMoveHistory] = useState([])
   const [selectedSquare, setSelectedSquare] = useState(null)
+  const [wrongSquare, setWrongSquare] = useState(null)
+  const resetTimerRef = useRef(null)
+
+  function clearResetTimer() {
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current)
+      resetTimerRef.current = null
+    }
+  }
+
+  // Don't let a pending auto-reset fire after the board has gone away.
+  useEffect(() => clearResetTimer, [])
 
   useEffect(() => {
     if (!puzzle) return
+    clearResetTimer()
+    setWrongSquare(null)
     const game = new Chess(puzzle.fen)
     game.move(uciToMoveObj(puzzle.moves[0]))
     gameRef.current = game
@@ -110,10 +145,15 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
 
     const playedUci = moveToUci(move)
     if (playedUci !== expected && move.from + move.to !== expected.slice(0, 4)) {
-      // wrong solution move — undo it and mark the attempt failed
-      game.undo()
+      // Wrong solution move: leave it on the board briefly so the cross and
+      // shake show on the square it landed on, mark the attempt failed, then
+      // reset to the puzzle start unless "Try again" is clicked first.
       setFen(game.fen())
+      setWrongSquare(move.to)
+      setHintSquare(null)
       finishFailed()
+      clearResetTimer()
+      resetTimerRef.current = setTimeout(retry, WRONG_MOVE_RESET_MS)
       return true
     }
 
@@ -193,6 +233,8 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
 
   function showSolution() {
     if (!gameRef.current || !puzzle) return
+    clearResetTimer()
+    setWrongSquare(null)
     const game = new Chess(puzzle.fen)
     for (const uci of puzzle.moves) {
       game.move(uciToMoveObj(uci))
@@ -207,6 +249,8 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
 
   function retry() {
     if (!puzzle) return
+    clearResetTimer()
+    setWrongSquare(null)
     const game = new Chess(puzzle.fen)
     game.move(uciToMoveObj(puzzle.moves[0]))
     gameRef.current = game
@@ -251,6 +295,7 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
   return (
     <div className="solve-layout">
       <div className="board-wrap">
+        <WrongSquareContext.Provider value={wrongSquare}>
         <Chessboard
           position={fen}
           onPieceDrop={onPieceDrop}
@@ -261,7 +306,9 @@ export default function PuzzleBoard({ puzzle, onNext, onSelectPuzzle }) {
           customLightSquareStyle={{ backgroundColor: '#ede6d6' }}
           customBoardStyle={{ borderRadius: '6px' }}
           customSquareStyles={finalSquareStyles}
+          customSquare={BoardSquare}
         />
+        </WrongSquareContext.Provider>
       </div>
 
       <div className="solve-side">
