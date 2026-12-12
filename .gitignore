@@ -7,3 +7,4 @@ dist/
 data-prep/*.csv
 data-prep/*.csv.zst
 data-prep/*.zst
+CLAUDE.md
