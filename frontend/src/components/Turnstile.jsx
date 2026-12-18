@@ -23,13 +23,17 @@ function loadTurnstileScript() {
     script.async = true
     script.defer = true
     script.onload = resolve
-    script.onerror = reject
+    script.onerror = () => {
+      scriptLoadingPromise = null // allow another try
+      script.remove()
+      reject(new Error('Turnstile failed to load'))
+    }
     document.head.appendChild(script)
   })
   return scriptLoadingPromise
 }
 
-export default function Turnstile({ onVerify, onExpire, resetKey }) {
+export default function Turnstile({ onVerify, onExpire, onError, resetKey }) {
   const containerRef = useRef(null)
   const widgetIdRef = useRef(null)
 
@@ -47,8 +51,10 @@ export default function Turnstile({ onVerify, onExpire, resetKey }) {
         theme: 'dark',
         callback: (token) => onVerify(token),
         'expired-callback': () => onExpire?.(),
-        'error-callback': () => onExpire?.(),
+        'error-callback': () => onError?.(),
       })
+    }).catch(() => {
+      if (!cancelled) onError?.()
     })
 
     return () => {

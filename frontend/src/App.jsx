@@ -14,7 +14,7 @@ import PuzzleRush from './components/PuzzleRush'
 import { getAllPuzzles, filterPuzzles, pickRandom, pickNearRating, getPuzzleById } from './lib/puzzleData'
 import { dateKey, getDailyPuzzle } from './lib/daily'
 import { dueReviewIds, nextReviewDue, formatDueIn } from './lib/review'
-import { loadStats, syncStatsOnSignIn, clearSyncedUsers, setSyncUser } from './lib/stats'
+import { loadStats, setSyncUser, syncNow } from './lib/stats'
 import { useAuthSession } from './lib/useAuthSession'
 import { getInitialTheme, applyTheme } from './lib/theme'
 import meta from './data/meta.json'
@@ -72,6 +72,8 @@ export default function App() {
   const [mode, setMode] = useState('free') // free | daily | review
   const filtered = useMemo(() => filterPuzzles(allPuzzles, filters), [allPuzzles, filters])
   const { session } = useAuthSession()
+  const userId = session?.user.id ?? null
+  const [syncFailed, setSyncFailed] = useState(false)
   const [signInOpen, setSignInOpen] = useState(false)
 
   useEffect(() => {
@@ -83,20 +85,26 @@ export default function App() {
     if (session) setSignInOpen(false)
   }, [session])
 
-  // Runs the cloud sync exactly once per signed-in session, from this
-  // top-level component — which stays mounted the whole time, unlike the
-  // sign-in UI itself (which unmounts/remounts as you switch tabs, and
-  // would otherwise re-trigger the merge-conflict prompt every time).
+  // Cloud sync lives in this top-level component, which stays mounted the
+  // whole time. Keyed on the user id, because the session object is replaced
+  // on every token refresh.
   useEffect(() => {
-    if (!session) {
-      clearSyncedUsers()
+    setSyncFailed(false)
+    if (!userId) {
       setSyncUser(null)
       return
     }
-    syncStatsOnSignIn(session.user.id).then((finalStats) => {
-      if (finalStats) setStats(finalStats)
+    setSyncUser(userId, ({ ok, stats: synced }) => {
+      setSyncFailed(!ok)
+      setStats(synced)
     })
-  }, [session])
+    syncNow()
+    window.addEventListener('online', syncNow)
+    return () => {
+      window.removeEventListener('online', syncNow)
+      setSyncUser(null)
+    }
+  }, [userId])
 
   // Review items fall due over time, so re-check every 30s while open.
   const [now, setNow] = useState(Date.now)
@@ -265,6 +273,7 @@ export default function App() {
               stats={stats}
               setStats={setStats}
               session={session}
+              syncFailed={syncFailed}
               dueCount={dueCount}
               onPracticeTheme={(theme) => practice({ theme })}
               onPracticeOpening={(opening) => practice({ opening })}

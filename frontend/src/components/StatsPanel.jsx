@@ -9,7 +9,7 @@ import { openingName } from '../lib/puzzleData'
 import { dailyStreak } from '../lib/daily'
 import { formatDueIn, nextReviewDue } from '../lib/review'
 
-export default function StatsPanel({ stats, setStats, session, dueCount, onPracticeTheme, onPracticeOpening, onStartReview }) {
+export default function StatsPanel({ stats, setStats, session, syncFailed, dueCount, onPracticeTheme, onPracticeOpening, onStartReview }) {
   const fileInputRef = useRef(null)
   const [importError, setImportError] = useState('')
 
@@ -139,7 +139,10 @@ export default function StatsPanel({ stats, setStats, session, dueCount, onPract
           <button
             className="btn btn-secondary"
             onClick={() => {
-              if (confirm('Reset all local stats? This cannot be undone.')) setStats(resetStats())
+              const message = session
+                ? 'Reset all your stats, on this device and in your account? This cannot be undone.'
+                : 'Reset all your stats on this device? This cannot be undone.'
+              if (confirm(message)) setStats(resetStats())
             }}
             type="button"
           >
@@ -150,7 +153,9 @@ export default function StatsPanel({ stats, setStats, session, dueCount, onPract
         {importError && <div style={{ color: 'var(--ember-bright)', marginTop: 8, fontSize: '0.85rem' }}>{importError}</div>}
 
         <p style={{ color: 'var(--ivory-dim)', fontSize: '0.8rem', marginTop: 20, maxWidth: 480 }}>
-          {session
+          {session && syncFailed
+            ? "Couldn't reach your account, so recent progress is saved on this device only. It will sync when the connection is back."
+            : session
             ? "Your stats sync automatically to your account. Export/Import here are just for a manual backup, if you'd like one."
             : 'Stats are stored in this browser only (no account, no server). Use export/import to move them to another device or back them up.'}
         </p>
