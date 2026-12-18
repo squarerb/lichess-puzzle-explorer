@@ -11,7 +11,7 @@ export default function AuthStatus({ session, onSignInClick }) {
     return (
       <div className="auth-status-compact">
         <span className="auth-status-email">{session.user.email}</span>
-        <button className="nav-tab" onClick={handleSignOut} type="button">
+        <button className="text-link" onClick={handleSignOut} type="button">
           Sign out
         </button>
       </div>
@@ -19,7 +19,7 @@ export default function AuthStatus({ session, onSignInClick }) {
   }
 
   return (
-    <button className="nav-tab" onClick={onSignInClick} type="button">
+    <button className="btn btn-secondary btn-small" onClick={onSignInClick} type="button">
       Sign in
     </button>
   )

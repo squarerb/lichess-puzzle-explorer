@@ -7,6 +7,7 @@ import BreakdownStats from './BreakdownStats'
 import { themeDescription } from '../lib/themeGlossary'
 import { openingName } from '../lib/puzzleData'
 import { dailyStreak } from '../lib/daily'
+import { themeLabel } from '../lib/topics'
 import { formatDueIn, nextReviewDue } from '../lib/review'
 
 export default function StatsPanel({ stats, setStats, session, syncFailed, dueCount, onPracticeTheme, onPracticeOpening, onStartReview }) {
@@ -97,8 +98,8 @@ export default function StatsPanel({ stats, setStats, session, syncFailed, dueCo
           </div>
         )}
 
-        <div className="filter-section-label">Recent form</div>
-        <div className="streak-tray">
+        <h2 className="filter-section-label">Recent form</h2>
+        <div className="streak-tray" role="img" aria-label={`Last ${recentHistory.length} puzzles, ${recentHistory.filter((h) => h.result === 'solved').length} solved`}>
           {recentHistory.length === 0 && <span style={{ color: 'var(--ivory-dim)' }}>No puzzles solved yet.</span>}
           {recentHistory
             .slice()
@@ -110,7 +111,8 @@ export default function StatsPanel({ stats, setStats, session, syncFailed, dueCo
 
         <div style={{ marginTop: 24 }}>
           <BreakdownStats
-            title="By theme"
+            title="By idea"
+            label={themeLabel}
             counts={stats.byTheme}
             ratings={stats.themeRatings}
             overallRating={stats.rating}

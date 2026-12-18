@@ -1,31 +1,49 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import Nav from './components/Nav'
+import Week from './components/Week'
+import Topics from './components/Topics'
 import FilterPanel from './components/FilterPanel'
 import PuzzleList from './components/PuzzleList'
 import PuzzleBoard from './components/PuzzleBoard'
+import PuzzleRush from './components/PuzzleRush'
 import StatsPanel from './components/StatsPanel'
-import BackgroundPieces from './components/BackgroundPieces'
-import AuthStatus from './components/AuthStatus'
 import AuthPanel from './components/AuthPanel'
 import NewPassword from './components/NewPassword'
 import Modal from './components/Modal'
-import ThemeToggle from './components/ThemeToggle'
-import SoundToggle from './components/SoundToggle'
-import WelcomeBanner from './components/WelcomeBanner'
-import TrainingBar from './components/TrainingBar'
-import PuzzleRush from './components/PuzzleRush'
 import { getAllPuzzles, filterPuzzles, pickRandom, pickNearRating, getPuzzleById } from './lib/puzzleData'
-import { dateKey, getDailyPuzzle } from './lib/daily'
+import { dateKey, dailyStreak, getDailyPuzzle } from './lib/daily'
 import { dueReviewIds, nextReviewDue, formatDueIn } from './lib/review'
 import { loadStats, setSyncUser, syncNow } from './lib/stats'
 import { useAuthSession } from './lib/useAuthSession'
 import { emailLinkFailed } from './lib/supabaseClient'
 import { getInitialTheme, applyTheme } from './lib/theme'
+import { go, useKeepFocus, useRoute } from './lib/route'
+import { themeLabel } from './lib/topics'
+import { themeDescription } from './lib/themeGlossary'
 import meta from './data/meta.json'
 
-const TABS = ['Browse', 'Solve', 'Stats']
 const MATCH_RATING_KEY = 'squarerb:match-rating'
 // Puzzles seen this recently are skipped by "Next puzzle" when possible.
 const RECENT_SKIP = 50
+
+const NO_FILTERS = {
+  themes: [],
+  minRating: meta.ratingRange[0],
+  maxRating: meta.ratingRange[1],
+  search: '',
+  opening: '',
+}
+
+const PAGE_TITLES = {
+  daily: 'Daily puzzle',
+  play: 'Play',
+  puzzles: 'Puzzles',
+  browse: 'Browse puzzles',
+  puzzle: 'Puzzle',
+  review: 'Review mistakes',
+  rush: 'Puzzle Rush',
+  stats: 'Your stats',
+}
 
 function loadMatchRating() {
   try {
@@ -36,15 +54,8 @@ function loadMatchRating() {
 }
 
 // Free-play pick: avoid the current and recently seen puzzles, and stay near
-// the player's rating when that option is on.
-// The rating to aim at: the theme's own rating when exactly one theme is
-// being practised and has one, otherwise the overall rating.
-function targetRating(stats, filters) {
-  if (filters?.themes?.length === 1) return stats.themeRatings?.[filters.themes[0]] ?? stats.rating
-  return stats.rating
-}
-
-function pickFreePuzzle(pool, stats, currentId, matchRating, target = stats.rating) {
+// the target rating when that option is on.
+function pickFreePuzzle(pool, stats, currentId, matchRating, target) {
   const recent = new Set(stats.history.slice(0, RECENT_SKIP).map((h) => h.id))
   if (currentId) recent.add(currentId)
   let candidates = pool.filter((p) => !recent.has(p.id))
@@ -58,27 +69,28 @@ function firstDueReview(stats, excludeId) {
   return id ? getPuzzleById(id) : null
 }
 
+// Pages: browse (home), daily, play, play/<theme>, play/custom (whatever is set on the
+// browse page), puzzles, puzzle/<id>, review, rush, stats.
 export default function App() {
-  const [tab, setTab] = useState('Browse')
+  const [page = 'browse', arg] = useRoute()
   const [theme, setTheme] = useState(getInitialTheme)
-  const [filters, setFilters] = useState({
-    themes: [],
-    minRating: meta.ratingRange[0],
-    maxRating: meta.ratingRange[1],
-    search: '',
-    opening: '',
-  })
+  const [filters, setFilters] = useState(NO_FILTERS)
   const allPuzzles = useMemo(() => getAllPuzzles(), [])
   const [stats, setStats] = useState(loadStats)
   const [matchRating, setMatchRating] = useState(loadMatchRating)
-  const [activePuzzle, setActivePuzzle] = useState(() => pickFreePuzzle(allPuzzles, stats, null, matchRating))
-  const [mode, setMode] = useState('free') // free | daily | review
+  const [playPuzzle, setPlayPuzzle] = useState(null)
+  const [reviewPuzzle, setReviewPuzzle] = useState(null)
   const filtered = useMemo(() => filterPuzzles(allPuzzles, filters), [allPuzzles, filters])
   const { session, recovery, endRecovery } = useAuthSession()
   const userId = session?.user.id ?? null
   const [syncFailed, setSyncFailed] = useState(false)
   const [signInOpen, setSignInOpen] = useState(emailLinkFailed)
   const [linkFailed, setLinkFailed] = useState(emailLinkFailed)
+  const mainRef = useRef(null)
+  // Where "Next puzzle" leads from a single puzzle's page.
+  const playFromRef = useRef('play')
+
+  useKeepFocus()
 
   useEffect(() => {
     applyTheme(theme)
@@ -121,10 +133,39 @@ export default function App() {
   const today = dateKey(new Date(now))
   const dailyPuzzle = useMemo(() => getDailyPuzzle(today), [today])
 
-  function closeSignIn() {
-    setSignInOpen(false)
-    setLinkFailed(false)
+  // ---- Play: one idea, the filters from Browse, or anything
+  const playTheme = page === 'play' && meta.themes.includes(arg) ? arg : null
+  const customTheme = page === 'play' && arg === 'custom' && filters.themes.length === 1 ? filters.themes[0] : null
+  const ratedTheme = playTheme ?? customTheme
+  const target = stats.themeRatings[ratedTheme] ?? stats.rating
+
+  function pickPlayPuzzle(fresh, currentId, match = matchRating) {
+    let pool = allPuzzles
+    if (playTheme) pool = filterPuzzles(allPuzzles, { themes: [playTheme] })
+    else if (arg === 'custom' && filtered.length > 0) pool = filtered
+    return pickFreePuzzle(pool, fresh, currentId, match, fresh.themeRatings[ratedTheme] ?? fresh.rating)
   }
+
+  // Arriving on a page. A layout effect, so the old puzzle never flashes up.
+  useLayoutEffect(() => {
+    const fresh = loadStats()
+    setStats(fresh)
+    if (page === 'play') {
+      playFromRef.current = arg ? `play/${arg}` : 'play'
+      setPlayPuzzle(pickPlayPuzzle(fresh, playPuzzle?.id))
+    } else if (page === 'review') setReviewPuzzle(firstDueReview(fresh))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, arg])
+
+  // Tell the browser tab and screen readers about the new page, and continue
+  // from its top with Tab.
+  const firstPage = useRef(true)
+  useEffect(() => {
+    const name = playTheme ? themeLabel(playTheme) : PAGE_TITLES[page]
+    document.title = name ? `${name} | squarerb` : 'squarerb'
+    if (firstPage.current) firstPage.current = false
+    else mainRef.current?.focus({ preventScroll: true })
+  }, [page, playTheme])
 
   function updateMatchRating(value) {
     setMatchRating(value)
@@ -135,167 +176,201 @@ export default function App() {
     }
   }
 
+  function closeSignIn() {
+    setSignInOpen(false)
+    setLinkFailed(false)
+  }
+
   function openPuzzle(p) {
-    setMode('free')
-    setActivePuzzle(p)
-    setTab('Solve')
+    go(`puzzle/${p.id}`)
   }
 
-  function changeMode(next) {
+  function nextPlay() {
     const fresh = loadStats()
     setStats(fresh)
-    setMode(next)
-    if (next === 'daily') setActivePuzzle(dailyPuzzle)
-    else if (next === 'review') setActivePuzzle(firstDueReview(fresh))
-    else if (next === 'free')
-      setActivePuzzle(
-        pickFreePuzzle(filtered.length > 0 ? filtered : allPuzzles, fresh, null, matchRating, targetRating(fresh, filters))
-      )
+    setPlayPuzzle(pickPlayPuzzle(fresh, playPuzzle?.id))
   }
 
-  function nextPuzzle() {
+  function nextReview() {
     const fresh = loadStats()
     setStats(fresh)
-    if (mode === 'review') {
-      setActivePuzzle(firstDueReview(fresh, activePuzzle?.id))
-      return
-    }
-    // After the daily puzzle, carry on in free play.
-    if (mode === 'daily') setMode('free')
-    const pool = filtered.length > 0 ? filtered : allPuzzles
-    setActivePuzzle(pickFreePuzzle(pool, fresh, activePuzzle?.id, matchRating, targetRating(fresh, filters)))
+    setReviewPuzzle(firstDueReview(fresh, reviewPuzzle?.id))
   }
 
-  // "Practice" from the Stats page: filter to that theme or opening and
-  // start solving, aimed at the player's rating for it.
-  function practice({ theme = null, opening = '' }) {
-    const newFilters = {
-      themes: theme ? [theme] : [],
-      search: '',
-      opening,
-      minRating: meta.ratingRange[0],
-      maxRating: meta.ratingRange[1],
-    }
-    setFilters(newFilters)
-    const pool = filterPuzzles(allPuzzles, newFilters)
-    const fresh = loadStats()
-    setStats(fresh)
-    setMode('free')
-    setActivePuzzle(
-      pickFreePuzzle(pool.length > 0 ? pool : allPuzzles, fresh, activePuzzle?.id, matchRating, targetRating(fresh, newFilters))
-    )
-    setTab('Solve')
+  function practiceOpening(opening) {
+    setFilters({ ...NO_FILTERS, opening })
+    go('play/custom')
   }
 
-  function startReview() {
-    setTab('Solve')
-    changeMode('review')
-  }
-
-  const reviewDone = mode === 'review' && !activePuzzle
   const nextDue = nextReviewDue(stats.review)
+  const streak = dailyStreak(stats.daily)
+  const dailyResult = stats.daily[today]
+  const board = (puzzle, onNext, nextLabel = 'Next puzzle') => (
+    <PuzzleBoard key={page} puzzle={puzzle} onNext={onNext} onSelectPuzzle={openPuzzle} onResult={setStats} nextLabel={nextLabel} />
+  )
+
+  const pages = {
+    daily: () => (
+      <>
+        <div className="page-head daily-head">
+          <div>
+          <h1>Daily puzzle</h1>
+          <p>
+            {new Date(now).toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' })}.{' '}
+            {dailyResult === 'solved'
+              ? `Solved${streak > 1 ? `, ${streak} days in a row` : ''}. There's a new one tomorrow.`
+              : dailyResult === 'failed'
+                ? "You missed it today, but you can still work it out. There's a new one tomorrow."
+                : 'Everyone gets the same one.'}
+          </p>
+          </div>
+          <Week daily={stats.daily} />
+        </div>
+        {board(dailyPuzzle, () => go('play'), 'Keep playing')}
+      </>
+    ),
+    play: () => (
+      <>
+        <div className="page-head">
+          <h1>{playTheme ? themeLabel(playTheme) : arg === 'custom' ? 'Your selection' : 'Play'}</h1>
+          <p>
+            {playTheme
+              ? themeDescription(playTheme)
+              : arg === 'custom'
+                ? `Puzzles from the ${filtered.length.toLocaleString()} you picked.`
+                : 'One puzzle after another, from every idea.'}
+          </p>
+          <label className="match-option">
+            <input type="checkbox" checked={matchRating} onChange={(e) => updateMatchRating(e.target.checked)} />
+            Keep them near my {ratedTheme && stats.themeRatings[ratedTheme] != null ? 'rating for this' : 'rating'} ({target})
+          </label>
+        </div>
+        {playPuzzle && board(playPuzzle, nextPlay)}
+      </>
+    ),
+    puzzles: () => <Topics stats={stats} />,
+    browse: () => (
+      <>
+        <div className="page-head">
+          <h1>Browse puzzles</h1>
+          <p>Narrow them down, then open one or play through them all.</p>
+        </div>
+        <section className="callout daily-card" aria-label="Daily puzzle">
+          <div>
+            <h2>Daily puzzle</h2>
+            <p>
+              {dailyResult === 'solved'
+                ? `Solved${streak > 1 ? `, ${streak} days in a row` : ''}. There's a new one tomorrow.`
+                : dailyResult === 'failed'
+                  ? "You missed today's. There's a new one tomorrow."
+                  : 'A new one every day, the same for everyone.'}
+            </p>
+          </div>
+          <Week daily={stats.daily} />
+          <a className={`btn${dailyResult ? ' btn-secondary' : ''}`} href="#/daily">
+            {dailyResult ? 'See it again' : "Play today's puzzle"}
+          </a>
+        </section>
+        <div className="all-layout">
+          <FilterPanel filters={filters} setFilters={setFilters} resultCount={filtered.length} onClear={() => setFilters(NO_FILTERS)} />
+          <PuzzleList
+            puzzles={filtered}
+            onSelect={(p) => {
+              playFromRef.current = 'play/custom'
+              openPuzzle(p)
+            }}
+          />
+        </div>
+      </>
+    ),
+    puzzle: () => {
+      const puzzle = getPuzzleById(arg)
+      if (!puzzle) return missing("That puzzle isn't here", 'It may have been replaced when the puzzles were last updated.')
+      return (
+        <>
+          <div className="page-head">
+            <h1>Puzzle {puzzle.id}</h1>
+          </div>
+          {board(puzzle, () => go(playFromRef.current))}
+        </>
+      )
+    },
+    review: () => (
+      <>
+        <div className="page-head">
+          <h1>Review mistakes</h1>
+          <p>Puzzles you missed come back here after a while, until they stick.</p>
+        </div>
+        {reviewPuzzle ? (
+          board(reviewPuzzle, nextReview, dueCount > 0 ? `Next review (${dueCount})` : 'Finish review')
+        ) : (
+          <div className="empty-state">
+            <h2 className="empty-state-title">All caught up</h2>
+            <div>{nextDue ? `The next one comes back in ${formatDueIn(nextDue)}.` : "You haven't missed any puzzles yet."}</div>
+            <a className="btn" style={{ marginTop: 16 }} href="#/play">
+              Play some puzzles
+            </a>
+          </div>
+        )}
+      </>
+    ),
+    rush: () => <PuzzleRush stats={stats} onStatsChange={setStats} onOpenPuzzle={openPuzzle} />,
+    stats: () => (
+      <>
+        <div className="page-head">
+          <h1>Your stats</h1>
+        </div>
+        <StatsPanel
+          stats={stats}
+          setStats={setStats}
+          session={session}
+          syncFailed={syncFailed}
+          dueCount={dueCount}
+          onPracticeTheme={(t) => go(`play/${t}`)}
+          onPracticeOpening={practiceOpening}
+          onStartReview={() => go('review')}
+        />
+      </>
+    ),
+  }
+
+  function missing(title, text) {
+    return (
+      <div className="empty-state">
+        <h1 className="empty-state-title">{title}</h1>
+        <div>{text}</div>
+        <a className="btn" style={{ marginTop: 16 }} href="#/daily">
+          Go to today's puzzle
+        </a>
+      </div>
+    )
+  }
 
   return (
-    <div className="app">
-      <BackgroundPieces />
-      <header className="app-header">
-        <div className="brand">
-          <span className="brand-mark">squarerb</span>
-          <span className="brand-tag">Lichess Puzzle Explorer</span>
-        </div>
-        <div className="header-right">
-          <nav className="nav-tabs">
-            {TABS.map((t) => (
-              <button
-                key={t}
-                className={`nav-tab${tab === t ? ' active' : ''}`}
-                onClick={() => {
-                  setTab(t)
-                  if (t === 'Stats') setStats(loadStats())
-                }}
-                type="button"
-              >
-                {t}
-              </button>
-            ))}
-          </nav>
-          <AuthStatus session={session} onSignInClick={() => setSignInOpen(true)} />
-          <SoundToggle />
-          <ThemeToggle theme={theme} onToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} />
-        </div>
-      </header>
+    <div className="shell">
+      <button className="skip-link" type="button" onClick={() => mainRef.current?.focus()}>
+        Skip the menu
+      </button>
+      <Nav
+        page={page}
+        arg={arg}
+        stats={stats}
+        dueCount={dueCount}
+        session={session}
+        onSignIn={() => setSignInOpen(true)}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+      />
+      <main ref={mainRef} tabIndex={-1} className="page">
+        {(pages[page] ?? (() => missing("There's no page here", 'The address may be wrong.')))()}
+      </main>
 
       <Modal open={signInOpen} onClose={closeSignIn} title="Sign in">
         <AuthPanel session={session} linkFailed={linkFailed} />
       </Modal>
-
       <Modal open={recovery} onClose={endRecovery} title="Choose a new password">
         <NewPassword onDone={endRecovery} />
       </Modal>
-
-      <div className="app-body">
-        {tab === 'Browse' && (
-          <>
-            <WelcomeBanner />
-            <FilterPanel filters={filters} setFilters={setFilters} resultCount={filtered.length} />
-            <PuzzleList puzzles={filtered} onSelect={openPuzzle} />
-          </>
-        )}
-
-        {tab === 'Solve' && (
-          <div style={{ gridColumn: '1 / -1' }}>
-            <TrainingBar
-              mode={mode}
-              onModeChange={changeMode}
-              stats={stats}
-              dueCount={dueCount}
-              dailyResult={stats.daily?.[today]}
-              matchRating={matchRating}
-              onMatchRatingChange={updateMatchRating}
-              target={targetRating(stats, filters)}
-              targetTheme={filters.themes.length === 1 && stats.themeRatings?.[filters.themes[0]] != null ? filters.themes[0] : null}
-            />
-            {mode === 'rush' ? (
-              <PuzzleRush stats={stats} onStatsChange={setStats} onOpenPuzzle={openPuzzle} />
-            ) : reviewDone ? (
-              <div className="empty-state">
-                <div className="empty-state-title">All caught up</div>
-                <div>
-                  {nextDue
-                    ? `No missed puzzles are due right now. The next one comes back in ${formatDueIn(nextDue)}.`
-                    : 'Puzzles you miss come back here for review, spaced out over the following days.'}
-                </div>
-                <button className="btn" style={{ marginTop: 16 }} onClick={() => changeMode('free')} type="button">
-                  Back to free play
-                </button>
-              </div>
-            ) : (
-              <PuzzleBoard
-                puzzle={activePuzzle}
-                onNext={nextPuzzle}
-                onSelectPuzzle={openPuzzle}
-                onResult={setStats}
-                nextLabel={mode === 'review' ? (dueCount > 0 ? `Next review (${dueCount})` : 'Finish review') : 'Next puzzle'}
-              />
-            )}
-          </div>
-        )}
-
-        {tab === 'Stats' && (
-          <div style={{ gridColumn: '1 / -1' }}>
-            <StatsPanel
-              stats={stats}
-              setStats={setStats}
-              session={session}
-              syncFailed={syncFailed}
-              dueCount={dueCount}
-              onPracticeTheme={(theme) => practice({ theme })}
-              onPracticeOpening={(opening) => practice({ opening })}
-              onStartReview={startReview}
-            />
-          </div>
-        )}
-      </div>
     </div>
   )
 }

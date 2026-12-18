@@ -284,6 +284,13 @@ export function recordResult(puzzle, result, { hintUsed = false, timeMs = null }
   return stats
 }
 
+// What a new player said about their level. Ignored once they've played.
+export function setStartingRating(rating) {
+  const stats = loadStats()
+  if (stats.history.length > 0) return
+  saveStats({ ...stats, rating })
+}
+
 // Puzzle Rush runs are kept apart from the regular stats: they don't move
 // ratings, streaks or the review queue.
 export function recordRushRun(score, attempted) {

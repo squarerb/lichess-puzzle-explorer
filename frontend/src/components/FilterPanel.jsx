@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import meta from '../data/meta.json'
 import { getOpeningFamilies, openingName } from '../lib/puzzleData'
+import { TOPICS, themeLabel } from '../lib/topics'
 
 const DEBOUNCE_MS = 120
 
@@ -14,9 +15,18 @@ const DIFFICULTY_PRESETS = [
   { label: 'Expert', min: 2400, max: 3200 },
 ]
 
-export default function FilterPanel({ filters, setFilters, resultCount }) {
+// The everyday ideas first, then the rest by name.
+const COMMON = TOPICS.flatMap((g) => g.items.map((i) => i.theme))
+const THEMES = [
+  ...COMMON,
+  ...meta.themes.filter((t) => !COMMON.includes(t)).sort((a, b) => themeLabel(a).localeCompare(themeLabel(b))),
+]
+const SHOWN = 12
+
+export default function FilterPanel({ filters, setFilters, resultCount, onClear }) {
   const [dbMin, dbMax] = meta.ratingRange
   const debounceRef = useRef(null)
+  const [showAll, setShowAll] = useState(false)
 
   // Local, instantly-updating slider values — dragging updates these
   // immediately so the handle/number feel responsive. The actual filter
@@ -69,24 +79,28 @@ export default function FilterPanel({ filters, setFilters, resultCount }) {
   }
 
   return (
-    <aside className="filter-panel">
+    <div className="filter-panel" role="search" aria-label="Filter puzzles">
       <div>
-        <div className="filter-section-label">Search</div>
+        <label className="filter-section-label" htmlFor="puzzle-search">
+          Search
+        </label>
         <input
+          id="puzzle-search"
           type="text"
-          placeholder="theme, opening, id…"
+          placeholder="Idea, opening or puzzle number"
           value={filters.search}
           onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
         />
       </div>
 
       <div>
-        <div className="filter-section-label">Difficulty</div>
+        <h2 className="filter-section-label">Difficulty</h2>
         <div className="difficulty-preset-list">
           {DIFFICULTY_PRESETS.map((preset) => (
             <button
               key={preset.label}
               className={`difficulty-preset${activePreset?.label === preset.label ? ' selected' : ''}`}
+              aria-pressed={activePreset?.label === preset.label}
               onClick={() => applyPreset(preset)}
               type="button"
             >
@@ -97,16 +111,16 @@ export default function FilterPanel({ filters, setFilters, resultCount }) {
       </div>
 
       <div>
-        <div className="filter-section-label">Rating range</div>
+        <h2 className="filter-section-label">Rating</h2>
         <div className="rating-range-display">
-          {localMin} – {localMax}
+          {localMin} to {localMax}
         </div>
-        <input type="range" min={dbMin} max={dbMax} value={localMin} onChange={onMinChange} />
-        <input type="range" min={dbMin} max={dbMax} value={localMax} onChange={onMaxChange} />
+        <input type="range" aria-label="Lowest rating" min={dbMin} max={dbMax} value={localMin} onChange={onMinChange} />
+        <input type="range" aria-label="Highest rating" min={dbMin} max={dbMax} value={localMax} onChange={onMaxChange} />
       </div>
 
       <div>
-        <label className="filter-section-label" htmlFor="opening-filter" style={{ display: 'block' }}>
+        <label className="filter-section-label" htmlFor="opening-filter">
           Opening
         </label>
         <select
@@ -125,22 +139,38 @@ export default function FilterPanel({ filters, setFilters, resultCount }) {
       </div>
 
       <div>
-        <div className="filter-section-label">Themes</div>
+        <h2 className="filter-section-label">Ideas</h2>
         <div className="theme-chip-list">
-          {meta.themes.map((theme) => (
+          {THEMES.filter((t, i) => showAll || i < SHOWN || filters.themes.includes(t)).map((theme) => (
             <button
               key={theme}
               className={`theme-chip${filters.themes.includes(theme) ? ' selected' : ''}`}
+              aria-pressed={filters.themes.includes(theme)}
               onClick={() => toggleTheme(theme)}
               type="button"
             >
-              {theme}
+              {themeLabel(theme)}
             </button>
           ))}
         </div>
+        <button className="auth-link" style={{ marginTop: 12 }} onClick={() => setShowAll((v) => !v)} aria-expanded={showAll} type="button">
+          {showAll ? 'Show fewer ideas' : `Show all ${THEMES.length} ideas`}
+        </button>
       </div>
 
-      <div className="filter-count">{resultCount} puzzles match</div>
-    </aside>
+      <div className="filter-foot">
+        <p className="filter-count" role="status">
+          {resultCount.toLocaleString()} {resultCount === 1 ? 'puzzle matches' : 'puzzles match'}
+        </p>
+        {resultCount > 0 && (
+          <a className="btn" href="#/play/custom">
+            Play these
+          </a>
+        )}
+        <button className="auth-link" onClick={onClear} type="button">
+          Clear everything
+        </button>
+      </div>
+    </div>
   )
 }

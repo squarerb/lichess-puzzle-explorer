@@ -6,8 +6,9 @@ A chess puzzle trainer with over 30,000 puzzles from the [Lichess puzzle databas
 
 ## What you can do
 
-- Browse puzzles by theme, difficulty, rating or opening
-- Solve them by dragging or clicking the pieces, with hints if you get stuck
+- Pick an idea to practise, like forks or pins, or search all the puzzles by rating and opening
+- Solve them by dragging or clicking the pieces, or with just the keyboard, with hints if you get stuck
+- Share a link to any puzzle
 - Step through the solution move by move when you miss one
 - Play the daily puzzle, which is the same for everyone
 - Review the puzzles you missed a few days later

@@ -58,14 +58,14 @@ export default function RatingChart({ stats }) {
 
   const header = (
     <div className="chart-header">
-      <div className="filter-section-label" style={{ marginBottom: 0 }}>
+      <h2 className="filter-section-label" style={{ marginBottom: 0 }}>
         Rating over time
-      </div>
+      </h2>
       <div className="segmented" role="group" aria-label="Chart range">
-        <button type="button" className={activeView === 'recent' ? 'active' : ''} onClick={() => setView('recent')}>
+        <button type="button" className={activeView === 'recent' ? 'active' : ''} aria-pressed={activeView === 'recent'} onClick={() => setView('recent')}>
           Per puzzle
         </button>
-        <button type="button" className={activeView === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>
+        <button type="button" className={activeView === 'daily' ? 'active' : ''} aria-pressed={activeView === 'daily'} onClick={() => setView('daily')}>
           Per day
         </button>
       </div>

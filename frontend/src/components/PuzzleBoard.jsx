@@ -1,10 +1,11 @@
-import { createContext, forwardRef, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js'
-import { Chessboard } from 'react-chessboard'
+import Board from './Board'
 import { recordResult } from '../lib/stats'
 import { getAllPuzzles } from '../lib/puzzleData'
 import { themeDescription } from '../lib/themeGlossary'
 import { playSound } from '../lib/sound'
+import { difficultyName, themeLabel } from '../lib/topics'
 
 // How long a wrong move stays on the board (cross + shake) before the
 // puzzle automatically resets to its starting position.
@@ -19,25 +20,14 @@ const REPLY_DELAY_MS = 500
 // Time between moves when "Show solution" plays the line out.
 const PLAYBACK_MS = 900
 
-const LAST_MOVE_STYLE = { backgroundColor: 'rgba(221, 179, 90, 0.55)' }
+const PROMOTIONS = [
+  ['q', 'Queen'],
+  ['r', 'Rook'],
+  ['b', 'Bishop'],
+  ['n', 'Knight'],
+]
 
-// The square the last player move landed on and whether it was right:
-// { square, kind: 'correct' | 'wrong' }. Read by BoardSquare via context so
-// BoardSquare can stay a stable module-level component (if it were
-// redefined on every render, react-chessboard would remount every square).
-const MoveMarkContext = createContext(null)
-
-const BoardSquare = forwardRef(function BoardSquare({ children, square, style }, ref) {
-  const mark = useContext(MoveMarkContext)
-  const kind = mark?.square === square ? mark.kind : null
-  return (
-    <div ref={ref} style={style} className={kind ? `square-${kind}` : undefined}>
-      {children}
-      {kind === 'wrong' && <span className="move-mark move-mark-wrong" aria-label="Wrong move" />}
-      {kind === 'correct' && <span className="move-mark move-mark-correct" aria-label="Correct move" />}
-    </div>
-  )
-})
+const LAST_MOVE_STYLE = { backgroundColor: 'rgba(247, 206, 70, 0.6)' }
 
 function isPromotionMove(game, from, to) {
   if (!game) return false
@@ -104,7 +94,8 @@ export default function PuzzleBoard({
   const [playing, setPlaying] = useState(false) // the solution is playing out by itself
   const [selectedSquare, setSelectedSquare] = useState(null)
   const [moveMark, setMoveMark] = useState(null)
-  const [pendingPromotion, setPendingPromotion] = useState(null) // { from, to } for click-to-move
+  const [pendingPromotion, setPendingPromotion] = useState(null) // { from, to, keyboard } for click-to-move
+  const [copied, setCopied] = useState(false)
   const [missed, setMissed] = useState(false) // missed at least once on this puzzle
   const [solveTimeMs, setSolveTimeMs] = useState(null)
   const startTimeRef = useRef(0)
@@ -150,7 +141,7 @@ export default function PuzzleBoard({
   useEffect(() => {
     if (viewed == null || rush) return
     function onKeyDown(e) {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, select, textarea, .modal-dialog')) return
+      if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, select, textarea, .modal-dialog, .nav')) return
       if (e.key === 'ArrowLeft') stepTo(viewed - 1)
       else if (e.key === 'ArrowRight') stepTo(viewed + 1)
       else return
@@ -189,6 +180,7 @@ export default function PuzzleBoard({
     setOrientation(game.turn() === 'w' ? 'white' : 'black')
     setMissed(false)
     setSolveTimeMs(null)
+    setCopied(false)
     startTimeRef.current = Date.now()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [puzzle])
@@ -333,7 +325,7 @@ export default function PuzzleBoard({
   // destination square to move there. Click the same square again to
   // deselect, or click a different one of your own pieces to switch
   // selection instead of attempting an illegal move.
-  function onSquareClick(square) {
+  function onSquareClick(square, keyboard = false) {
     if (status !== 'thinking' || !gameRef.current) return
     const turnColor = gameRef.current.turn()
 
@@ -355,7 +347,7 @@ export default function PuzzleBoard({
     }
 
     if (isPromotionMove(gameRef.current, selectedSquare, square)) {
-      setPendingPromotion({ from: selectedSquare, to: square })
+      setPendingPromotion({ from: selectedSquare, to: square, keyboard })
       return
     }
 
@@ -394,6 +386,16 @@ export default function PuzzleBoard({
     finishFailed()
   }
 
+  async function copyLink() {
+    const url = `${window.location.origin}${import.meta.env.BASE_URL}#/puzzle/${puzzle.id}`
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+    } catch {
+      window.prompt('Copy this link:', url)
+    }
+  }
+
   function retry() {
     if (puzzle) setUpBoard()
   }
@@ -401,8 +403,8 @@ export default function PuzzleBoard({
   if (!puzzle) {
     return (
       <div className="empty-state">
-        <div className="empty-state-title">No puzzle loaded</div>
-        <div>Pick one from the Browse tab to start solving.</div>
+        <h2 className="empty-state-title">No puzzle here</h2>
+        <div>Pick one from the Puzzles page.</div>
       </div>
     )
   }
@@ -433,6 +435,10 @@ export default function PuzzleBoard({
           ? `Not quite. Have another go for ${sideLabel(orientation)}, or see the solution.`
           : `Find the best move for ${sideLabel(orientation)}.`
 
+  // For screen readers: the move now on the board, unless it's the player's own.
+  const spoken = highlighted && (viewed != null || highlighted.color !== orientation[0]) ? highlighted : null
+  const spokenMove = spoken ? `${sideLabel(spoken.color === 'w' ? 'white' : 'black')} played ${spoken.san}, from ${spoken.from} to ${spoken.to}.` : ''
+
   const squareStyles = {}
   if (highlighted) {
     squareStyles[highlighted.from] = LAST_MOVE_STYLE
@@ -444,7 +450,7 @@ export default function PuzzleBoard({
   if (selectedSquare) {
     squareStyles[selectedSquare] = {
       ...(squareStyles[selectedSquare] || {}),
-      backgroundColor: 'rgba(90, 141, 108, 0.45)',
+      backgroundColor: 'rgba(40, 150, 105, 0.6)',
     }
   }
   const finalSquareStyles = Object.keys(squareStyles).length > 0 ? squareStyles : undefined
@@ -452,36 +458,54 @@ export default function PuzzleBoard({
   return (
     <div className="solve-layout">
       <div className="board-wrap">
-        <MoveMarkContext.Provider value={moveMark}>
-        <Chessboard
+        <Board
           position={boardFen}
-          onPieceDrop={onPieceDrop}
+          orientation={orientation}
+          interactive={status === 'thinking'}
+          selected={selectedSquare}
+          mark={moveMark}
           onSquareClick={onSquareClick}
-          boardOrientation={orientation}
-          arePiecesDraggable={status === 'thinking'}
-          customDarkSquareStyle={{ backgroundColor: '#7a6a52' }}
-          customLightSquareStyle={{ backgroundColor: '#ede6d6' }}
-          customBoardStyle={{ borderRadius: '6px' }}
+          onPieceDrop={onPieceDrop}
           customSquareStyles={finalSquareStyles}
-          customSquare={BoardSquare}
           onPromotionCheck={onPromotionCheck}
           onPromotionPieceSelect={onPromotionPieceSelect}
-          showPromotionDialog={pendingPromotion != null}
+          showPromotionDialog={pendingPromotion != null && !pendingPromotion.keyboard}
           promotionToSquare={pendingPromotion?.to ?? null}
         />
-        </MoveMarkContext.Provider>
       </div>
 
       <div className="solve-side">
         {children}
-        <div className={`solve-status ${status}`}>{statusText}</div>
+        <div className={`solve-status ${status}`} role="status">
+          {statusText}
+        </div>
+        <div className="sr-only" role="status">
+          {spokenMove}
+        </div>
+        {pendingPromotion?.keyboard && (
+          <div className="btn-row" role="group" aria-label="Promote the pawn to">
+            {PROMOTIONS.map(([piece, name], i) => (
+              <button
+                key={piece}
+                className="btn btn-secondary"
+                autoFocus={i === 0}
+                onClick={() => onPromotionPieceSelect(`w${piece.toUpperCase()}`)}
+                type="button"
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="solve-meta">
           <span className="turn-indicator">
             <span className={`turn-swatch ${sideToMove}`} aria-hidden="true" />
             {sideLabel(sideToMove)} to move
           </span>
-          <span>rating {puzzle.rating}</span>
+          <span>
+            {difficultyName(puzzle.rating)}, {puzzle.rating}
+          </span>
           <span>
             move {playerMovesSoFar} / {totalPlayerMoves}
           </span>
@@ -491,7 +515,7 @@ export default function PuzzleBoard({
         <div className="theme-tag-list">
           {puzzle.themes.map((t) => (
             <span key={t} className="theme-tag" title={themeDescription(t)}>
-              {t}
+              {themeLabel(t)}
             </span>
           ))}
         </div>
@@ -551,7 +575,7 @@ export default function PuzzleBoard({
         {!rush && (
         <div className="info-grid">
           <div className="side-card">
-            <div className="filter-section-label">Moves played</div>
+            <h2 className="filter-section-label">Moves</h2>
             {moveHistory.length === 0 ? (
               <div className="moves-empty">—</div>
             ) : (
@@ -578,7 +602,7 @@ export default function PuzzleBoard({
           </div>
 
           <div className="side-card">
-            <div className="filter-section-label">About this puzzle</div>
+            <h2 className="filter-section-label">About this puzzle</h2>
             <div className="puzzle-info-grid">
               <span>Rating</span>
               <span>{puzzle.rating}</span>
@@ -587,6 +611,9 @@ export default function PuzzleBoard({
               <span>Times played</span>
               <span>{puzzle.nbPlays.toLocaleString()}</span>
             </div>
+            <button className="auth-link copy-link" onClick={copyLink} type="button">
+              {copied ? 'Link copied' : 'Copy a link to this puzzle'}
+            </button>
             {puzzle.gameUrl && (
               <a className="source-game-link" href={puzzle.gameUrl} target="_blank" rel="noreferrer">
                 View original game on Lichess ↗
@@ -595,11 +622,11 @@ export default function PuzzleBoard({
           </div>
 
           <div className="side-card">
-            <div className="filter-section-label">Themes explained</div>
-            <dl className="theme-glossary-list">
+            <h2 className="filter-section-label">Ideas explained</h2>
+            <dl className="theme-glossary-list" tabIndex={0} aria-label="Ideas explained">
               {puzzle.themes.map((t) => (
                 <div key={t} className="theme-glossary-entry">
-                  <dt>{t}</dt>
+                  <dt>{themeLabel(t)}</dt>
                   <dd>{themeDescription(t)}</dd>
                 </div>
               ))}
@@ -608,7 +635,7 @@ export default function PuzzleBoard({
 
           {similarPuzzles.length > 0 && (
             <div className="side-card">
-              <div className="filter-section-label">Similar puzzles ({puzzle.themes[0]})</div>
+              <h2 className="filter-section-label">Similar puzzles ({themeLabel(puzzle.themes[0])})</h2>
               <div className="similar-puzzle-list">
                 {similarPuzzles.map((p) => (
                   <button
@@ -618,7 +645,7 @@ export default function PuzzleBoard({
                     type="button"
                   >
                     <span className="similar-puzzle-rating">{p.rating}</span>
-                    <span className="similar-puzzle-themes">{p.themes.slice(0, 3).join(', ')}</span>
+                    <span className="similar-puzzle-themes">{p.themes.slice(0, 3).map(themeLabel).join(', ')}</span>
                   </button>
                 ))}
               </div>

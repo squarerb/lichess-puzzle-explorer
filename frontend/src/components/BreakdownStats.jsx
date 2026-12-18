@@ -35,14 +35,14 @@ export default function BreakdownStats({ title, counts, ratings, overallRating, 
   return (
     <div className="theme-stats">
       <div className="chart-header">
-        <div className="filter-section-label" style={{ marginBottom: 0 }}>
+        <h2 className="filter-section-label" style={{ marginBottom: 0 }}>
           {title}
-        </div>
+        </h2>
         <div className="segmented" role="group" aria-label={`Sort ${title.toLowerCase()}`}>
-          <button type="button" className={sort === 'weakest' ? 'active' : ''} onClick={() => setSort('weakest')}>
+          <button type="button" className={sort === 'weakest' ? 'active' : ''} aria-pressed={sort === 'weakest'} onClick={() => setSort('weakest')}>
             Weakest
           </button>
-          <button type="button" className={sort === 'played' ? 'active' : ''} onClick={() => setSort('played')}>
+          <button type="button" className={sort === 'played' ? 'active' : ''} aria-pressed={sort === 'played'} onClick={() => setSort('played')}>
             Most played
           </button>
         </div>
@@ -90,7 +90,7 @@ export default function BreakdownStats({ title, counts, ratings, overallRating, 
                   )}
                 </span>
               )}
-              <button className="theme-row-practice" type="button" onClick={() => onPractice(e.key)}>
+              <button className="theme-row-practice" type="button" aria-label={`Practice ${label(e.key)}`} onClick={() => onPractice(e.key)}>
                 Practice
               </button>
             </div>

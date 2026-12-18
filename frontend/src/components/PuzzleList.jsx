@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { difficultyName, themeLabel } from '../lib/topics'
 
 const PAGE_SIZE = 60
 
@@ -15,8 +16,8 @@ export default function PuzzleList({ puzzles, onSelect }) {
   if (puzzles.length === 0) {
     return (
       <div className="empty-state">
-        <div className="empty-state-title">No puzzles match those filters</div>
-        <div>Try widening the rating range or clearing a theme.</div>
+        <h2 className="empty-state-title">No puzzles match that</h2>
+        <div>Try widening the rating range or clearing an idea.</div>
       </div>
     )
   }
@@ -29,14 +30,16 @@ export default function PuzzleList({ puzzles, onSelect }) {
       <div className="puzzle-grid">
         {visible.map((p) => (
           <button key={p.id} className="puzzle-card" onClick={() => onSelect(p)} type="button">
-            <div className="puzzle-card-rating">{p.rating}</div>
-            <div className="puzzle-card-themes">
+            <span className="puzzle-card-top">
+              <span className="puzzle-card-rating">{p.rating}</span> <span>{difficultyName(p.rating)}</span>
+            </span>
+            <span className="puzzle-card-themes">
               {p.themes.slice(0, 3).map((t) => (
                 <span key={t} className="puzzle-card-theme">
-                  {t}
+                  {themeLabel(t)}
                 </span>
               ))}
-            </div>
+            </span>
           </button>
         ))}
       </div>

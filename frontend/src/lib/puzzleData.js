@@ -33,6 +33,16 @@ export function filterPuzzles(puzzles, { themes = [], minRating = 0, maxRating =
   })
 }
 
+let themeCounts = null
+
+// theme -> how many puzzles have it
+export function getThemeCounts() {
+  if (themeCounts) return themeCounts
+  themeCounts = new Map()
+  for (const p of getAllPuzzles()) for (const t of p.themes) themeCounts.set(t, (themeCounts.get(t) ?? 0) + 1)
+  return themeCounts
+}
+
 export function pickRandom(puzzles) {
   if (puzzles.length === 0) return null
   return puzzles[Math.floor(Math.random() * puzzles.length)]

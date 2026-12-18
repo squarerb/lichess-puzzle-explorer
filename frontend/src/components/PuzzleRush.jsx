@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import PuzzleBoard from './PuzzleBoard'
 import { getAllPuzzles, pickNearRating } from '../lib/puzzleData'
 import { recordRushRun } from '../lib/stats'
+import { themeLabel } from '../lib/topics'
 
 const RUSH_MS = 3 * 60 * 1000
 const LIVES = 3
@@ -89,7 +90,7 @@ export default function PuzzleRush({ stats, onStatsChange, onOpenPuzzle }) {
   if (phase === 'ready') {
     return (
       <div className="rush-card">
-        <div className="rush-title">Puzzle Rush</div>
+        <h1 className="rush-title">Puzzle Rush</h1>
         <p className="rush-text">
           Solve as many puzzles as you can in 3 minutes. They start easy and get harder each time. Three misses and the run
           is over. Rush runs don't affect your rating or streaks.
@@ -105,7 +106,7 @@ export default function PuzzleRush({ stats, onStatsChange, onOpenPuzzle }) {
   if (phase === 'over') {
     return (
       <div className="rush-card">
-        <div className="rush-title">{newBest ? 'New best!' : endReason === 'lives' ? 'Out of lives' : 'Time!'}</div>
+        <h1 className="rush-title">{newBest ? 'New best!' : endReason === 'lives' ? 'Out of lives' : 'Time!'}</h1>
         <div className="rush-score">{score}</div>
         <p className="rush-text">
           {score} solved · {misses} missed · best {stats.rushBest}
@@ -127,7 +128,8 @@ export default function PuzzleRush({ stats, onStatsChange, onOpenPuzzle }) {
                   type="button"
                   className={`rush-result ${solved ? 'solved' : 'failed'}`}
                   onClick={() => onOpenPuzzle(p)}
-                  title={`${p.themes.slice(0, 3).join(', ')}`}
+                  title={p.themes.slice(0, 3).map(themeLabel).join(', ')}
+                  aria-label={`Puzzle ${i + 1}, rated ${p.rating}, ${solved ? 'solved' : 'missed'}`}
                 >
                   <span>{i + 1}</span>
                   <span className="rush-result-rating">{p.rating}</span>
@@ -142,6 +144,8 @@ export default function PuzzleRush({ stats, onStatsChange, onOpenPuzzle }) {
   }
 
   return (
+    <>
+    <h1 className="sr-only">Puzzle Rush</h1>
     <PuzzleBoard puzzle={puzzle} rush onPuzzleEnd={onPuzzleEnd}>
       <div className="rush-hud">
         <div>
@@ -153,7 +157,7 @@ export default function PuzzleRush({ stats, onStatsChange, onOpenPuzzle }) {
           <div className="stat-label">Score</div>
         </div>
         <div>
-          <div className="rush-hud-value rush-lives" aria-label={`${LIVES - misses} lives left`}>
+          <div className="rush-hud-value rush-lives" role="img" aria-label={`${LIVES - misses} lives left`}>
             {Array.from({ length: LIVES }, (_, i) => (
               <span key={i} className={i < LIVES - misses ? 'life' : 'life lost'} />
             ))}
@@ -162,5 +166,6 @@ export default function PuzzleRush({ stats, onStatsChange, onOpenPuzzle }) {
         </div>
       </div>
     </PuzzleBoard>
+    </>
   )
 }

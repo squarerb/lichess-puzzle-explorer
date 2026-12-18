@@ -33,7 +33,7 @@ export default function GlobalStats() {
 
   return (
     <section className="global-stats" aria-label="Community totals">
-      <div className="filter-section-label">Community</div>
+      <h2 className="filter-section-label">Community</h2>
       <div className="global-stats-headline">
         <span className="global-stats-total">{solved.toLocaleString()}</span>
         <span>{solved === 1 ? 'puzzle' : 'puzzles'} solved together</span>

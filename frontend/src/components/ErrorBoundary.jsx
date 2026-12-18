@@ -13,7 +13,7 @@ export default class ErrorBoundary extends Component {
     if (!this.state.failed) return this.props.children
     return (
       <div className="empty-state" role="alert">
-        <div className="empty-state-title">Something went wrong</div>
+        <h1 className="empty-state-title">Something went wrong</h1>
         <div>Reload the page to carry on. Your saved progress hasn't been deleted.</div>
         <button className="btn" style={{ marginTop: 16 }} onClick={() => window.location.reload()} type="button">
           Reload
