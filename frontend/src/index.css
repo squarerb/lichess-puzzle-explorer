@@ -741,11 +741,47 @@ input[type='text'] {
   padding: 16px;
 }
 
-.global-stats-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
-  margin-top: 8px;
+.global-stats-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 0.9rem;
+}
+
+.global-stats-total {
+  font-family: var(--font-display);
+  font-size: 2.4rem;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--brass-bright);
+}
+
+.global-stats-details {
+  margin: 14px 0 0;
+  font-size: 0.85rem;
+}
+
+.global-stats-details > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+
+.global-stats-details > div:last-child {
+  padding-bottom: 0;
+}
+
+.global-stats-details dt {
+  color: var(--ivory-dim);
+}
+
+.global-stats-details dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .auth-panel {

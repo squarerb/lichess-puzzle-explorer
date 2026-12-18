@@ -14,25 +14,39 @@ export default function GlobalStats() {
   if (error) return null // fail quietly — this is a nice-to-have, not core functionality
   if (!stats) return null
 
+  const accounts = Number(stats.total_accounts) || 0
+  const solved = Number(stats.total_solved) || 0
+  const missed = Number(stats.total_failed) || 0
+  const attempts = solved + missed
+  const solveRate = attempts > 0 ? Math.round((solved / attempts) * 100) : null
+  const perPlayer = (n) => (accounts > 0 ? (n / accounts).toLocaleString(undefined, { maximumFractionDigits: 1 }) : '—')
+
+  const details = [
+    ['Players', accounts.toLocaleString()],
+    ['Total attempts', attempts.toLocaleString()],
+    ['Solved', solved.toLocaleString()],
+    ['Missed', missed.toLocaleString()],
+    ['Solve rate', solveRate != null ? `${solveRate}%` : '—'],
+    ['Solved per player', perPlayer(solved)],
+    ['Attempts per player', perPlayer(attempts)],
+  ]
+
   return (
-    <div className="global-stats">
-      <div className="filter-section-label">Community totals</div>
-      <div className="global-stats-grid">
-        <div>
-          <div className="stat-value">{Number(stats.total_accounts).toLocaleString()}</div>
-          <div className="stat-label">Accounts</div>
-        </div>
-        <div>
-          <div className="stat-value">{Number(stats.total_solved).toLocaleString()}</div>
-          <div className="stat-label">Puzzles solved</div>
-        </div>
-        <div>
-          <div className="stat-value">
-            {(Number(stats.total_solved) + Number(stats.total_failed)).toLocaleString()}
-          </div>
-          <div className="stat-label">Total attempts</div>
-        </div>
+    <section className="global-stats" aria-label="Community totals">
+      <div className="filter-section-label">Community</div>
+      <div className="global-stats-headline">
+        <span className="global-stats-total">{solved.toLocaleString()}</span>
+        <span>{solved === 1 ? 'puzzle' : 'puzzles'} solved together</span>
       </div>
-    </div>
+
+      <dl className="global-stats-details">
+        {details.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }

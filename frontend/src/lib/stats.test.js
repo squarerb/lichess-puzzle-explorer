@@ -34,6 +34,11 @@ const entry = (id, ts, result = 'solved') => ({ id, ts, result, themes: ['fork']
 const blob = (over) => ({ ...defaultStats(), ...over })
 
 beforeEach(() => {
+  // Every reading is a second later than the last. On the real clock, solves in
+  // a fast test can share a millisecond, leaving no way to tell which is newer.
+  let clock = Date.UTC(2026, 0, 1, 12)
+  vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1000))
+
   const store = new Map()
   vi.stubGlobal('localStorage', {
     getItem: (k) => store.get(k) ?? null,
