@@ -1,96 +1,120 @@
 // Personal solve stats, persisted to localStorage by default (per-browser).
 // If signed in via Supabase, stats also sync to a hosted database so they
-// carry across devices — see setSyncUser() / pullCloudStats() below.
+// carry across devices — see setSyncUser() / syncNow() below.
 
 import { supabase } from './supabaseClient'
 import { dateKey, getDailyPuzzle } from './daily'
 import { updateReview } from './review'
 import { getPuzzleById } from './puzzleData'
+import { cleanStats, defaultStats, looksLikeStats, mergeStats } from './statsMerge'
 
 export const STORAGE_KEY = 'squarerb:puzzle-stats:v1'
+// The account the saved stats were last synced with; absent for a guest.
+export const OWNER_KEY = 'squarerb:stats-owner'
+const stashKey = (userId) => `${STORAGE_KEY}:${userId}`
 
 let syncUserId = null
+let onSync = null
 let pushTimer = null
+let syncQueue = Promise.resolve()
 
-// Call this after sign-in/sign-out to start or stop cloud syncing.
-export function setSyncUser(userId) {
-  syncUserId = userId
-}
-
-// Tracks which user IDs have already been synced THIS SESSION — a plain
-// module-level Set, not component state, so it survives components
-// unmounting/remounting (e.g. switching tabs) rather than re-running the
-// merge-conflict prompt every single time the sign-in UI happens to remount.
-const syncedUserIds = new Set()
-
-export function clearSyncedUsers() {
-  syncedUserIds.clear()
-}
-
-// Runs once per signed-in session: pulls any existing cloud stats, resolves
-// a conflict with local stats ONLY if they actually disagree, and pushes the
-// result back up. Returns the resolved stats, or null if this user was
-// already synced this session (a no-op, safe to call again without side
-// effects) or if local/cloud already matched (nothing to resolve).
-export async function syncStatsOnSignIn(userId) {
-  setSyncUser(userId)
-  if (syncedUserIds.has(userId)) return null
-  syncedUserIds.add(userId)
-
-  const cloud = await pullCloudStats(userId)
-  const local = loadStats()
-  const localHasProgress = local.solved + local.failed > 0
-  const cloudHasProgress = cloud && cloud.solved + cloud.failed > 0
-
-  // A real conflict only exists if both sides have progress AND they
-  // actually disagree on the numbers — not just "both happen to have some
-  // progress," which will always be true after the first successful sync,
-  // since local and cloud end up holding identical data at that point.
-  const numbersMatch = cloudHasProgress && cloud.solved === local.solved && cloud.failed === local.failed
-
-  let finalStats
-  if (cloudHasProgress && localHasProgress && !numbersMatch) {
-    const useCloud = window.confirm(
-      "You have puzzle stats saved both on this device and in the cloud.\n\n" +
-        "Click OK to use your CLOUD stats (this device's local progress will be replaced).\n" +
-        "Click Cancel to keep this device's LOCAL progress (the cloud copy will be replaced with it)."
-    )
-    finalStats = useCloud ? cloud : local
-  } else if (cloudHasProgress) {
-    finalStats = cloud
-  } else {
-    finalStats = local
+function readKey(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
   }
-
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(finalStats))
-  await pushCloudStats(userId, finalStats)
-  return finalStats
 }
 
-export async function pushCloudStats(userId, stats) {
+function writeKey(key, value) {
+  try {
+    if (value == null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // localStorage unavailable (private browsing, quota, etc.) — fail silently,
+    // the session still works, it just won't persist.
+  }
+}
+
+// Starts cloud syncing for an account, or stops it with null. `listener` is
+// called after every sync attempt with { ok, stats }.
+export function setSyncUser(userId, listener = null) {
+  clearTimeout(pushTimer)
+  syncUserId = userId
+  onSync = listener
+  if (userId) claimLocalStats(userId)
+}
+
+// On a shared browser, the saved stats may belong to a different account.
+// Set those aside for their owner instead of mixing them into this one.
+function claimLocalStats(userId) {
+  const owner = readKey(OWNER_KEY)
+  if (owner === userId) return
+  const stashed = readKey(stashKey(userId))
+  const mine = stashed ? parseStats(stashed).stats : null
+
+  if (owner) {
+    writeKey(stashKey(owner), JSON.stringify(loadStats()))
+    writeLocal(mine ?? defaultStats())
+  } else if (mine) {
+    writeLocal(mergeStats({ ...loadStats(), resetAt: mine.resetAt }, mine))
+  }
+  writeKey(stashKey(userId), null)
+  writeKey(OWNER_KEY, mine ? userId : null)
+}
+
+// Pulls the cloud copy, merges it with this device's, and saves the result to
+// both. Nothing is ever pushed without a successful pull first, so a failed
+// download can't lead to the cloud copy being overwritten. Syncs run one at a
+// time. Never rejects; the outcome goes to the setSyncUser listener.
+export function syncNow() {
+  const userId = syncUserId
+  if (!userId) return Promise.resolve()
+  syncQueue = syncQueue.then(async () => {
+    if (syncUserId !== userId) return
+    let ok = true
+    try {
+      const cloud = await pullCloudStats(userId)
+      if (syncUserId !== userId) return
+      let local = loadStats()
+      if (cloud) {
+        // Stats from before this account was used here are added to it; a
+        // reset made as a guest must not wipe the account.
+        if (readKey(OWNER_KEY) !== userId) local = { ...local, resetAt: cloud.resetAt }
+        local = mergeStats(local, cloud)
+        writeLocal(local)
+      }
+      writeKey(OWNER_KEY, userId)
+      await pushCloudStats(userId, local)
+    } catch {
+      // Offline or a transient error — the local copy is still safe, and the
+      // next save (or coming back online) tries again.
+      ok = false
+    }
+    if (syncUserId === userId) onSync?.({ ok, stats: loadStats() })
+  })
+  return syncQueue
+}
+
+async function pushCloudStats(userId, stats) {
   const { error } = await supabase
     .from('user_stats')
     .upsert({ user_id: userId, data: stats, updated_at: new Date().toISOString() })
   if (error) throw error
 }
 
-export async function pullCloudStats(userId) {
+async function pullCloudStats(userId) {
   const { data, error } = await supabase.from('user_stats').select('data').eq('user_id', userId).maybeSingle()
   if (error) throw error
-  return data ? data.data : null
+  return data?.data ? normalizeStats(data.data).stats : null
 }
 
 // Debounced so rapid local saves (e.g. solving several puzzles quickly)
 // don't fire a network request on every single one.
-function scheduleCloudPush(stats) {
+function scheduleSync() {
   if (!syncUserId) return
-  if (pushTimer) clearTimeout(pushTimer)
-  pushTimer = setTimeout(() => {
-    pushCloudStats(syncUserId, stats).catch(() => {
-      // Offline or a transient error — the local copy is still safe and
-      // correct, the next save will just try pushing again.
-    })
-  }, 800)
+  clearTimeout(pushTimer)
+  pushTimer = setTimeout(syncNow, 800)
 }
 
 // Records a single solve/fail against the tamper-resistant server-side
@@ -104,27 +128,6 @@ async function recordSolveOnServer(solved) {
   } catch {
     // Offline or a transient error — this only affects the public
     // community totals, not the player's own local/synced stats.
-  }
-}
-
-function defaultStats() {
-  return {
-    solved: 0,
-    failed: 0,
-    currentStreak: 0,
-    bestStreak: 0,
-    rating: 1200,
-    hintsUsed: 0,
-    fastestSolveMs: null,
-    byTheme: {}, // theme -> { solved, failed }
-    history: [], // { id, themes, rating, result: 'solved'|'failed', ts, timeMs, hintUsed, ratingAfter }
-    ratingHistory: [], // { d: 'YYYY-MM-DD', r } — end-of-day rating, one point per active day
-    review: {}, // puzzleId -> { step, due, lapses } — see lib/review.js
-    daily: {}, // 'YYYY-MM-DD' -> 'solved' | 'failed' (first attempt at that day's daily puzzle)
-    themeRatings: {}, // theme -> Elo-style rating from unhinted attempts at puzzles with that theme
-    byOpening: {}, // opening family (first openingTag) -> { solved, failed }
-    rushBest: 0, // best Puzzle Rush score
-    rushRuns: [], // { ts, score, attempted } — most recent first, capped
   }
 }
 
@@ -181,30 +184,36 @@ function migrate(stats, raw) {
   return changed
 }
 
-export function loadStats() {
+function normalizeStats(raw) {
+  const stats = cleanStats(raw)
+  const migrated = migrate(stats, raw ?? {})
+  return { stats, migrated }
+}
+
+function parseStats(json) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return defaultStats()
-    const parsed = JSON.parse(raw)
-    const stats = { ...defaultStats(), ...parsed }
-    if (migrate(stats, parsed)) {
-      // Local only: the next real save pushes the migrated blob to the cloud.
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(stats))
-    }
-    return stats
+    return normalizeStats(JSON.parse(json))
   } catch {
-    return defaultStats()
+    return { stats: defaultStats(), migrated: false }
   }
 }
 
+export function loadStats() {
+  const json = readKey(STORAGE_KEY)
+  if (!json) return defaultStats()
+  const { stats, migrated } = parseStats(json)
+  // Local only: the next real save pushes the migrated blob to the cloud.
+  if (migrated) writeLocal(stats)
+  return stats
+}
+
+function writeLocal(stats) {
+  writeKey(STORAGE_KEY, JSON.stringify(stats))
+}
+
 function saveStats(stats) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stats))
-  } catch {
-    // localStorage unavailable (private browsing, quota, etc.) — fail silently,
-    // the session still works, it just won't persist.
-  }
-  scheduleCloudPush(stats)
+  writeLocal(stats)
+  scheduleSync()
 }
 
 export function recordResult(puzzle, result, { hintUsed = false, timeMs = null } = {}) {
@@ -286,7 +295,8 @@ export function recordRushRun(score, attempted) {
 }
 
 export function resetStats() {
-  const fresh = defaultStats()
+  // resetAt makes the reset win over older copies on other devices.
+  const fresh = { ...defaultStats(), resetAt: Date.now() }
   saveStats(fresh)
   return fresh
 }
@@ -308,7 +318,9 @@ export function importStats(file) {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(reader.result)
-        saveStats({ ...defaultStats(), ...parsed })
+        if (!looksLikeStats(parsed)) throw new Error('Not a stats export')
+        // An import replaces the current stats, like a reset does.
+        saveStats({ ...normalizeStats(parsed).stats, resetAt: Date.now() })
         resolve(loadStats())
       } catch (err) {
         reject(err)

@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import Turnstile from './Turnstile'
 
+const UNREACHABLE =
+  "Can't reach the account server right now. Please try again later. Your progress is still saved on this device."
+
 export default function AuthPanel({ session }) {
   const [mode, setMode] = useState('signin') // signin | signup
   const [email, setEmail] = useState('')
@@ -25,14 +28,15 @@ export default function AuthPanel({ session }) {
           ? await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } })
           : await supabase.auth.signUp({ email, password, options: { captchaToken } })
       if (error) {
-        setStatus(error.message)
+        // supabase-js returns network failures as errors with this name.
+        setStatus(error.name === 'AuthRetryableFetchError' ? UNREACHABLE : error.message)
         return
       }
       if (mode === 'signup' && !data.session) {
         setStatus('Check your email to confirm your account, then sign in.')
       }
-    } catch (err) {
-      setStatus(`Network error: ${err.message || 'could not reach the server'}. Please try again.`)
+    } catch {
+      setStatus(UNREACHABLE)
     } finally {
       setLoading(false)
       // Turnstile tokens are single-use — always reset after an attempt, pass or fail.
@@ -98,6 +102,10 @@ export default function AuthPanel({ session }) {
         <Turnstile
           onVerify={setCaptchaToken}
           onExpire={() => setCaptchaToken(null)}
+          onError={() => {
+            setCaptchaToken(null)
+            setStatus("The verification check couldn't load. Check your connection or ad blocker, then reload the page.")
+          }}
           resetKey={turnstileResetKey}
         />
 
