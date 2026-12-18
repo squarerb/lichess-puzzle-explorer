@@ -1,53 +1,32 @@
-# squarerb — Lichess Puzzle Explorer
+# squarerb
 
-**[Live demo →](https://squarerb.github.io/lichess-puzzle-explorer/)**
+A chess puzzle trainer with over 30,000 puzzles from the [Lichess puzzle database](https://database.lichess.org/#puzzles). You can pick puzzles by theme, rating or opening, solve them on a real board and see how you improve over time.
 
-An interactive chess tactics trainer built on the full [Lichess puzzle
-database](https://database.lichess.org/#puzzles): browse and filter over
-30,000 puzzles by theme and rating, solve them on a real interactive board,
-and track your progress over time.
+**[Try it here](https://squarerb.github.io/lichess-puzzle-explorer/)**
 
-<!-- Add a screenshot or short GIF here once you have one, e.g.: -->
-<!-- ![Screenshot of the puzzle explorer](./docs/screenshot.png) -->
+## What you can do
 
-## Features
+- Browse puzzles by theme, difficulty, rating or opening
+- Solve them by dragging or clicking the pieces, with hints if you get stuck
+- Play the daily puzzle, which is the same for everyone
+- Review the puzzles you missed a few days later
+- See how many you can solve in Puzzle Rush
+- Track your rating, streaks and weakest themes
+- Sign in to keep your progress on all your devices
 
-- **Browse & filter** — search by theme (forks, pins, skewers, mating
-  patterns, and more), rating range, or free text
-- **Solve on a real board** — drag-and-drop interaction powered by `chess.js`
-  and `react-chessboard`; validates every move against the actual puzzle
-  solution, auto-plays the opponent's replies
-- **Progress tracking** — solve streaks, accuracy, and a per-theme breakdown,
-  with export/import so you can back up your stats
-- **Optional accounts** — sign in to sync your stats across devices. Without
-  an account, everything stays in your browser
-- **Static site** — no app server. Hosted on GitHub Pages, with Supabase used
-  only for accounts, stats sync and community totals
+You don't need an account to play. Without one, your progress just stays in your browser.
 
 ## Why I built this
 
-I wanted a personal puzzle explorer, a way to browse and drill chess tactics
-by theme and rating instead of just taking whatever puzzle Lichess serves up
-next. The trickiest part was working within a static site: no app server
-meant figuring out how to turn a multi-million-row database into something a
-browser could filter instantly, and how to track solve history and streaks
-in `localStorage`. Accounts and cross-device sync came later, as an optional
-extra.
+I wanted to practice chess tactics by theme and rating instead of taking whatever puzzle Lichess gave me next. The hardest part was getting a database with millions of puzzles small enough to filter instantly in a browser, without running my own server.
 
-## Tech stack
+## How it works
 
-`React` · `Vite` · `chess.js` · `react-chessboard` · `Python` (data pipeline)
-· `Supabase` (optional accounts and sync) · `GitHub Actions` (CI/CD) · `GitHub Pages` (hosting)
+A Python script downloads the Lichess database, keeps a good mix of puzzles for each theme and saves them as JSON files. The site loads those puzzles once and does all the filtering in your browser. Supabase handles accounts, syncing and the community totals.
 
-## How the data pipeline works
+It's built with React, Vite, chess.js and react-chessboard, and hosted on GitHub Pages.
 
-The full Lichess puzzle database (~6M puzzles, updated regularly by Lichess)
-is too large to ship directly to a static site. `data-prep/build_dataset.py`
-downloads it, filters by rating and popularity, caps the count per theme, and
-shards it into JSON files. The build bundles those into one file, which the
-browser downloads separately from the app code and filters in memory.
-
-## Running it locally
+## Running it yourself
 
 ```bash
 cd frontend
@@ -55,17 +34,10 @@ npm install
 npm run dev
 ```
 
-The puzzle dataset (about 31,000 puzzles) is included. See
-`data-prep/README.md` to rebuild it from the latest Lichess data.
+The puzzles are already included. If you want to build a fresh set, have a look at the [data-prep](data-prep/README.md) folder. The database setup is in [supabase/schema.sql](supabase/schema.sql).
 
-Run the tests with `npm test`.
-
-## Deployment
-
-Pushes to `main` run the tests, then auto-deploy to GitHub Pages via the workflow in
-`.github/workflows/deploy.yml`.
+You can run the tests with `npm test`. Anything pushed to `main` is tested and then goes live on its own.
 
 ## License
 
-[MIT](LICENSE). The puzzles come from the Lichess puzzle database, which is
-released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+The code is under the [MIT license](LICENSE). The puzzles come from Lichess, who share them for free under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
