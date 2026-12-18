@@ -4,9 +4,10 @@ import Board from './Board'
 import { recordResult } from '../lib/stats'
 import { getAllPuzzles } from '../lib/puzzleData'
 import { themeDescription } from '../lib/themeGlossary'
-import { playSound } from '../lib/sound'
+import { playSound, preloadSounds } from '../lib/sound'
 import { analyse } from '../lib/engine'
 import { explainMove } from '../lib/explain'
+import { HILL, LEVELS, explainHillMove, levelOf, reachesHill } from '../lib/hill'
 import { difficultyName, themeLabel } from '../lib/topics'
 
 // How long a wrong move stays on the board (cross + shake) before the
@@ -35,6 +36,8 @@ const PROMOTIONS = [
 ]
 
 const LAST_MOVE_STYLE = { backgroundColor: 'rgba(247, 206, 70, 0.6)' }
+// Blue, as gold already means the last move and the King of the Hill centre.
+const HINT_STYLE = { backgroundColor: '#5b9be6' }
 
 function isPromotionMove(game, from, to) {
   if (!game) return false
@@ -74,13 +77,17 @@ function moveToUci(move) {
 // or retry, and the puzzle ends after one miss: onPuzzleEnd('solved' |
 // 'failed') fires once the feedback has shown. `children` renders at the top
 // of the side column (the rush HUD).
+// hill: a King of the Hill puzzle. Nothing goes into the stats either; onResult
+// gets 'solved' or 'failed' instead.
 export default function PuzzleBoard({
   puzzle,
   onNext,
   onSelectPuzzle,
   onResult,
   nextLabel = 'Next puzzle',
+  autoNext = true, // move on by itself after a solve, unless the player stays
   rush = false,
+  hill = false,
   onPuzzleEnd,
   children,
 }) {
@@ -110,7 +117,7 @@ export default function PuzzleBoard({
   const replyTimerRef = useRef(null)
   // Why the last wrong move was wrong: null, 'looking' or { text, fine }.
   const [why, setWhy] = useState(null)
-  const [stay, setStay] = useState(false) // don't go back to the start by itself
+  const [stay, setStay] = useState(false) // don't take the wrong move back, or go to the next puzzle, by itself
   const explainRef = useRef(0) // goes up to cancel an explanation still on its way
 
   // Cancels the pending wrong-move auto-reset, explanation and opponent reply,
@@ -123,7 +130,11 @@ export default function PuzzleBoard({
     replyTimerRef.current = null
   }
 
-  useEffect(() => clearTimers, [])
+  useEffect(() => {
+    preloadSounds()
+    return clearTimers
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function viewMove(count) {
     const next = Math.min(Math.max(count, 1), moveHistory.length)
@@ -135,6 +146,7 @@ export default function PuzzleBoard({
 
   function stepTo(count) {
     setPlaying(false)
+    setStay(true)
     viewMove(count)
   }
 
@@ -207,7 +219,7 @@ export default function PuzzleBoard({
   const playerMovesSoFar = Math.floor(moveIndex / 2)
 
   const similarPuzzles = useMemo(() => {
-    if (!puzzle) return []
+    if (!puzzle || hill) return []
     const topTheme = puzzle.themes[0]
     const candidates = getAllPuzzles().filter((p) => p.id !== puzzle.id && p.themes.includes(topTheme))
     return sampleWithoutReplacement(candidates, 4)
@@ -216,7 +228,8 @@ export default function PuzzleBoard({
   // Only the first result on a puzzle counts, and its time runs from when the
   // puzzle appeared.
   function record(result) {
-    if (resultRecorded || rush) return
+    if (hill) onResult?.(result)
+    if (resultRecorded || rush || hill) return
     const timeMs = Date.now() - startTimeRef.current
     const updated = recordResult(puzzle, result, { hintUsed: hintUsedThisPuzzle, timeMs })
     setResultRecorded(true)
@@ -225,6 +238,7 @@ export default function PuzzleBoard({
 
   function finishSolved() {
     setStatus('correct')
+    setStay(false)
     playSound('solved')
     setViewed(gameRef.current.history().length)
     if (!resultRecorded && !missed) setSolveTimeMs(Date.now() - startTimeRef.current)
@@ -257,9 +271,9 @@ export default function PuzzleBoard({
 
     // Exact UCI match, so promoting to the wrong piece counts as a miss. The
     // exception is checkmate: the data stores only one solution, but any move
-    // that mates is just as good (Lichess accepts these too).
-    const isMate = game.isCheckmate()
-    if (moveToUci(move) !== expected && !isMate) {
+    // that mates (or climbs the hill) is just as good (Lichess accepts these too).
+    const isWin = game.isCheckmate() || (hill && reachesHill(move))
+    if (moveToUci(move) !== expected && !isWin) {
       // Wrong solution move: leave it on the board briefly so the cross and
       // shake show on the square it landed on, mark the attempt failed, then
       // show the reply that punishes it.
@@ -284,7 +298,7 @@ export default function PuzzleBoard({
     setHintShownThisMove(false) // and re-enable the hint button for the next move in this puzzle
     const nextIndex = moveIndex + 1
 
-    if (isMate || nextIndex >= puzzle.moves.length) {
+    if (isWin || nextIndex >= puzzle.moves.length) {
       setMoveIndex(puzzle.moves.length)
       finishSolved()
       return true
@@ -307,7 +321,7 @@ export default function PuzzleBoard({
   }
 
   // Plays the opponent's best answer to a wrong move and says what it does.
-  // A bar then counts down (its length is in the CSS) to the start of the puzzle.
+  // A bar then counts down (its length is in the CSS) to taking the move back.
   async function explain(move, expected) {
     const id = explainRef.current
     setWhy('looking')
@@ -315,14 +329,16 @@ export default function PuzzleBoard({
     const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     const [result] = await Promise.all([
       Promise.race([
-        explainMove(move.before, moveToUci(move), expected, (position) => analyse(position, ENGINE_THINK_MS)),
+        hill
+          ? explainHillMove(move.before, moveToUci(move))
+          : explainMove(move.before, moveToUci(move), expected, (position) => analyse(position, ENGINE_THINK_MS)),
         pause(EXPLAIN_TIMEOUT_MS),
       ]).catch(() => null),
       pause(WRONG_MOVE_RESET_MS),
     ])
     if (id !== explainRef.current) return
     if (!result) {
-      retry()
+      takeBack()
       return
     }
     if (result.reply) {
@@ -428,7 +444,7 @@ export default function PuzzleBoard({
   }
 
   async function copyLink() {
-    const url = `${window.location.origin}${import.meta.env.BASE_URL}#/puzzle/${puzzle.id}`
+    const url = `${window.location.origin}${import.meta.env.BASE_URL}#/${hill ? 'hill' : 'puzzle'}/${puzzle.id}`
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
@@ -437,8 +453,24 @@ export default function PuzzleBoard({
     }
   }
 
+  // Takes back a wrong move, so the player can try again from where it was made.
+  function takeBack() {
+    clearTimers()
+    const game = gameRef.current
+    if (game.history().length > moveIndex) game.undo()
+    setMoveMark(null)
+    setWhy(null)
+    setSelectedSquare(null)
+    setHintShownThisMove(false)
+    setFen(game.fen())
+    setLastMove(game.history({ verbose: true }).at(-1))
+    setStatus('thinking')
+  }
+
+  // Once the solution has been shown, trying again means the whole puzzle.
   function retry() {
-    if (puzzle) setUpBoard()
+    if (viewed == null) takeBack()
+    else setUpBoard()
   }
 
   if (!puzzle) {
@@ -449,6 +481,14 @@ export default function PuzzleBoard({
       </div>
     )
   }
+
+  // Looking at the moves or the details of a puzzle means the player isn't done.
+  const staysOnUse = {
+    onClick: () => setStay(true),
+    onFocus: (e) => e.target.matches(':focus-visible') && setStay(true),
+  }
+  const movingOn = status === 'correct' && autoNext && !rush && !stay
+  const countingDown = movingOn || (why?.text && !stay)
 
   const viewedMove = viewed != null ? moveHistory[viewed - 1] : null
   const boardFen = viewedMove?.after ?? fen
@@ -467,7 +507,7 @@ export default function PuzzleBoard({
     status === 'correct'
       ? missed
         ? 'Solved on a retry.'
-        : `Solved${timeText}${hintUsedThisPuzzle ? ' (hint used)' : ''} — nice tactic.`
+        : `Solved${timeText}${hintUsedThisPuzzle ? ' (hint used)' : ''}${!hill ? ' — nice tactic.' : lastMove && reachesHill(lastMove) ? '. Your king is on the hill.' : '. Checkmate.'}`
       : status === 'incorrect'
         ? rush
           ? 'Missed.'
@@ -478,7 +518,7 @@ export default function PuzzleBoard({
               : 'Not the move. Looking at why…'
         : missed
           ? `Not quite. Have another go for ${sideLabel(orientation)}, or see the solution.`
-          : `Find the best move for ${sideLabel(orientation)}.`
+          : `Find the ${hill ? 'winning' : 'best'} move for ${sideLabel(orientation)}.`
 
   // For screen readers: the move now on the board, unless it's the player's own.
   const spoken = highlighted && (viewed != null || highlighted.color !== orientation[0]) ? highlighted : null
@@ -490,12 +530,17 @@ export default function PuzzleBoard({
     squareStyles[highlighted.to] = LAST_MOVE_STYLE
   }
   if (hintSquare) {
-    squareStyles[hintSquare] = { ...(squareStyles[hintSquare] || {}), boxShadow: 'inset 0 0 0 4px var(--brass-bright)' }
+    squareStyles[hintSquare] = HINT_STYLE
   }
   if (selectedSquare) {
     squareStyles[selectedSquare] = {
       ...(squareStyles[selectedSquare] || {}),
       backgroundColor: 'rgba(40, 150, 105, 0.6)',
+    }
+  }
+  if (hill) {
+    for (const square of HILL) {
+      squareStyles[square] = { boxShadow: 'inset 0 0 0 4px #f7c862', ...squareStyles[square] }
     }
   }
   const finalSquareStyles = Object.keys(squareStyles).length > 0 ? squareStyles : undefined
@@ -524,14 +569,14 @@ export default function PuzzleBoard({
         <div className={`solve-status ${why?.fine ? 'fine' : status}`} role="status">
           {statusText}
         </div>
-        {why?.text && !stay && (
+        {countingDown && (
           <div className="countdown">
-            <span>Going back to the start…</span>
+            <span>{movingOn ? 'Next puzzle coming up…' : 'Taking your move back…'}</span>
             <button className="btn btn-secondary btn-small" onClick={() => setStay(true)} type="button">
               Stay here
             </button>
             <span className="countdown-track" aria-hidden="true">
-              <span className="countdown-bar" onAnimationEnd={retry} />
+              <span className={`countdown-bar${movingOn ? ' countdown-short' : ''}`} onAnimationEnd={movingOn ? onNext : retry} />
             </span>
           </div>
         )}
@@ -560,14 +605,14 @@ export default function PuzzleBoard({
             {sideLabel(sideToMove)} to move
           </span>
           <span>
-            {difficultyName(puzzle.rating)}, {puzzle.rating}
+            {hill ? LEVELS[levelOf(puzzle)].name : `${difficultyName(puzzle.rating)}, ${puzzle.rating}`}
           </span>
           <span>
             move {playerMovesSoFar} / {totalPlayerMoves}
           </span>
         </div>
 
-        {!rush && (
+        {!rush && !hill && (
         <div className="theme-tag-list">
           {!over && <span className="theme-tag-note">The idea behind it shows once you're done.</span>}
           {over && puzzle.themes.map((t) => (
@@ -610,7 +655,7 @@ export default function PuzzleBoard({
         )}
 
         {!rush && viewed != null && (
-          <div className="step-controls" role="group" aria-label="Step through the moves">
+          <div className="step-controls" role="group" aria-label="Step through the moves" {...staysOnUse}>
             <button className="btn btn-secondary" onClick={() => stepTo(1)} disabled={viewed <= 1} aria-label="First move" type="button">
               «
             </button>
@@ -630,7 +675,7 @@ export default function PuzzleBoard({
         )}
 
         {!rush && (
-        <div className="info-grid">
+        <div className="info-grid" {...staysOnUse}>
           <div className="side-card">
             <h2 className="filter-section-label">Moves</h2>
             {moveHistory.length === 0 ? (
@@ -660,6 +705,7 @@ export default function PuzzleBoard({
 
           <div className="side-card">
             <h2 className="filter-section-label">About this puzzle</h2>
+            {!hill && (
             <div className="puzzle-info-grid">
               <span>Rating</span>
               <span>{puzzle.rating}</span>
@@ -668,6 +714,7 @@ export default function PuzzleBoard({
               <span>Times played</span>
               <span>{puzzle.nbPlays.toLocaleString()}</span>
             </div>
+            )}
             <button className="auth-link copy-link" onClick={copyLink} type="button">
               {copied ? 'Link copied' : 'Copy a link to this puzzle'}
             </button>
@@ -678,7 +725,7 @@ export default function PuzzleBoard({
             )}
           </div>
 
-          {over && (
+          {over && !hill && (
           <div className="side-card">
             <h2 className="filter-section-label">Ideas explained</h2>
             <dl className="theme-glossary-list" tabIndex={0} aria-label="Ideas explained">

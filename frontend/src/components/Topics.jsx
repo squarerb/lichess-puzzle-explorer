@@ -33,6 +33,19 @@ export default function Topics({ stats }) {
           </div>
         </section>
       ))}
+      <section className="topic-group">
+        <h2>Something different</h2>
+        <div className="topic-grid">
+          <a className="topic-card" href="#/hill">
+            <span className="topic-icon" aria-hidden="true">
+              ♚{'\uFE0E'}
+            </span>
+            <h3>King of the Hill</h3>
+            <p>A different kind of chess. March your king to the centre to win.</p>
+            <p className="topic-count">Doesn't change your rating</p>
+          </a>
+        </div>
+      </section>
       <div className="callout">
         <div>
           <h2>Looking for something else?</h2>

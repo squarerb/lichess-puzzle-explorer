@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Chess } from 'chess.js'
 import { loadPuzzles } from '../lib/puzzleData'
-import { playSound } from '../lib/sound'
+import { playSound, preloadSounds } from '../lib/sound'
 import { go } from '../lib/route'
 import Board from './Board'
 import { Brand } from './Nav'
@@ -24,6 +24,7 @@ export default function First({ onDone }) {
   const choices = useRef(null)
 
   useEffect(() => {
+    preloadSounds()
     loadPuzzles().catch(() => {}) // the next page shows the error if it still fails
     return () => clearTimeout(resetTimer.current)
   }, [])

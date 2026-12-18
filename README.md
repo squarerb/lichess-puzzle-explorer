@@ -14,6 +14,7 @@ A chess puzzle trainer with over 30,000 puzzles from the [Lichess puzzle databas
 - Play the daily puzzle, which is the same for everyone
 - Review the puzzles you missed a few days later
 - See how many you can solve in Puzzle Rush
+- Try King of the Hill puzzles, where getting your king to the centre also wins
 - Track your rating, streaks and weakest themes
 - Sign in to keep your progress on all your devices
 
@@ -43,4 +44,4 @@ You can run the tests with `npm test`. Anything pushed to `main` is tested and t
 
 ## License
 
-The code is under the [MIT license](LICENSE). [Stockfish](https://stockfishchess.org) is included unchanged under its own [GPL license](frontend/public/engine/Copying.txt). The puzzles come from Lichess, who share them for free under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+The code is under the [MIT license](LICENSE). [Stockfish](https://stockfishchess.org) is included unchanged under its own [GPL license](frontend/public/engine/Copying.txt). The move sounds are public domain recordings of real chess pieces from [Freesound](https://freesound.org/s/366065/). The puzzles come from Lichess, who share them for free under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).

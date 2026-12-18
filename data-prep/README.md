@@ -33,3 +33,15 @@ thousands of puzzles — check the printed summary at the end of the run for
 exact counts.
 
 After running, just `cd ../frontend && npm run dev` to see the real data.
+
+## King of the Hill puzzles
+
+Lichess doesn't share puzzles for variants, so these are made from its [King of the Hill games](https://database.lichess.org/#variant_games). `find_puzzles.py` looks for positions where one move wins the game and `check_puzzles.py` checks them again with more thinking time.
+
+You need a month of games, the [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) engine and `pip install chess zstandard`.
+
+```bash
+cd king-of-the-hill
+python find_puzzles.py games.pgn.zst ./fairy-stockfish raw.json
+python check_puzzles.py raw.json ./fairy-stockfish ../../frontend/src/data/hill.json 3000000
+```

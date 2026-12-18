@@ -1,4 +1,5 @@
-import { createContext, forwardRef, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, forwardRef, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Chess } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 
 const PIECES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
@@ -25,14 +26,24 @@ function piecesOf(fen) {
   return out
 }
 
+// The squares the piece on this square can legally move to.
+function targetsOf(fen, square) {
+  try {
+    return new Set(new Chess(fen).moves({ square, verbose: true }).map((m) => m.to))
+  } catch {
+    return new Set()
+  }
+}
+
 // What each square needs to know, read through context so BoardSquare can
 // stay a stable module-level component (if it were redefined on every render,
 // react-chessboard would remount every square).
 const BoardContext = createContext(null)
 
 const BoardSquare = forwardRef(function BoardSquare({ children, square, style }, ref) {
-  const { mark, pieces, selected, current, interactive, onFocus, onKeyDown } = useContext(BoardContext)
+  const { mark, pieces, targets, selected, current, interactive, onFocus, onKeyDown } = useContext(BoardContext)
   const kind = mark?.square === square ? mark.kind : null
+  const canMoveHere = targets.has(square)
   return (
     <div
       ref={ref}
@@ -40,7 +51,7 @@ const BoardSquare = forwardRef(function BoardSquare({ children, square, style },
       className={`board-square${kind ? ` square-${kind}` : ''}`}
       role="button"
       tabIndex={square === current ? 0 : -1}
-      aria-label={`${square}, ${pieces[square] ?? 'empty'}`}
+      aria-label={`${square}, ${pieces[square] ?? 'empty'}${canMoveHere ? ', can move here' : ''}`}
       aria-pressed={square === selected}
       aria-disabled={!interactive}
       onFocus={() => onFocus(square)}
@@ -50,6 +61,7 @@ const BoardSquare = forwardRef(function BoardSquare({ children, square, style },
       <div aria-hidden="true" style={{ display: 'contents' }}>
         {children}
       </div>
+      {canMoveHere && <span className={`move-target${pieces[square] ? ' move-target-capture' : ''}`} aria-hidden="true" />}
       {kind && <span className={`move-mark move-mark-${kind}`} aria-hidden="true" />}
     </div>
   )
@@ -62,6 +74,10 @@ export default function Board({ position, orientation, interactive, selected, ma
   const boxRef = useRef(null)
   const [current, setCurrent] = useState(null)
   const pieces = useMemo(() => piecesOf(position), [position])
+  const [dragged, setDragged] = useState(null)
+  useEffect(() => setDragged(null), [position])
+  const picked = interactive ? (dragged ?? selected) : null
+  const targets = useMemo(() => (picked ? targetsOf(position, picked) : new Set()), [position, picked])
   const start = orientation === 'white' ? 'e2' : 'e7'
 
   function onKeyDown(e, square) {
@@ -89,12 +105,14 @@ export default function Board({ position, orientation, interactive, selected, ma
       aria-label={`Chess board, ${orientation} at the bottom. Use the arrow keys to move around and Enter to pick up and place a piece.`}
     >
       <BoardContext.Provider
-        value={{ mark, pieces, selected, current: current ?? start, interactive, onFocus: setCurrent, onKeyDown }}
+        value={{ mark, pieces, targets, selected, current: current ?? start, interactive, onFocus: setCurrent, onKeyDown }}
       >
         <Chessboard
           position={position}
           boardOrientation={orientation}
           arePiecesDraggable={interactive}
+          onPieceDragBegin={(_piece, square) => setDragged(square)}
+          onPieceDragEnd={() => setDragged(null)}
           onSquareClick={(square) => onSquareClick(square, false)}
           customDarkSquareStyle={{ backgroundColor: '#a56f49' }}
           customLightSquareStyle={{ backgroundColor: '#f3dfbd' }}

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Nav from './components/Nav'
 import Week from './components/Week'
 import Topics from './components/Topics'
+import KingOfTheHill from './components/KingOfTheHill'
 import FilterPanel from './components/FilterPanel'
 import PuzzleList from './components/PuzzleList'
 import PuzzleBoard from './components/PuzzleBoard'
@@ -43,6 +44,7 @@ const PAGE_TITLES = {
   puzzle: 'Puzzle',
   review: 'Review mistakes',
   rush: 'Puzzle Rush',
+  hill: 'King of the Hill',
   stats: 'Your stats',
 }
 
@@ -212,7 +214,7 @@ export default function App() {
   const streak = dailyStreak(stats.daily)
   const dailyResult = stats.daily[today]
   const board = (puzzle, onNext, nextLabel = 'Next puzzle') => (
-    <PuzzleBoard key={page} puzzle={puzzle} onNext={onNext} onSelectPuzzle={openPuzzle} onResult={setStats} nextLabel={nextLabel} />
+    <PuzzleBoard key={page} puzzle={puzzle} onNext={onNext} onSelectPuzzle={openPuzzle} onResult={setStats} nextLabel={nextLabel} autoNext={page !== 'daily'} />
   )
 
   const pages = {
@@ -322,6 +324,7 @@ export default function App() {
         )}
       </>
     ),
+    hill: () => <KingOfTheHill id={arg} />,
     rush: () => <PuzzleRush stats={stats} onStatsChange={setStats} onOpenPuzzle={openPuzzle} />,
     stats: () => (
       <>
