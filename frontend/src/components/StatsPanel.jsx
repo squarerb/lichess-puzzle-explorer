@@ -159,7 +159,7 @@ export default function StatsPanel({ stats, setStats, session, syncFailed, dueCo
             ? "Couldn't reach your account, so recent progress is saved on this device only. It will sync when the connection is back."
             : session
             ? "Your stats sync automatically to your account. Export/Import here are just for a manual backup, if you'd like one."
-            : 'Stats are stored in this browser only (no account, no server). Use export/import to move them to another device or back them up.'}
+            : 'Your stats are saved in this browser only. Sign in to keep them on all your devices, or export a copy as a backup.'}
         </p>
       </div>
 

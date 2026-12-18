@@ -7,12 +7,13 @@ import { Chess } from 'chess.js'
 export const HILL = ['d4', 'e4', 'd5', 'e5']
 export const LEVELS = [
   { name: 'Easy', text: 'One move wins.' },
-  { name: 'Medium', text: 'It takes two moves.' },
-  { name: 'Hard', text: 'It takes three moves or more.' },
+  { name: 'Medium', text: 'Two moves, mostly clear ones.' },
+  { name: 'Hard', text: 'The right move is easier to miss.' },
+  { name: 'Expert', text: 'Long lines and hidden moves.' },
 ]
 
-// The player's moves are every second one, after the opponent's first.
-export const levelOf = (puzzle) => Math.min(Math.floor(puzzle.moves.length / 2), 3) - 1
+// Set by data-prep/king-of-the-hill/set_levels.py, from what players found hard in real games.
+export const levelOf = (puzzle) => puzzle.level
 
 export const reachesHill = (move) => move.piece === 'k' && HILL.includes(move.to)
 

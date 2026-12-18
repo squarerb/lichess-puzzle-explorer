@@ -576,7 +576,7 @@ export default function PuzzleBoard({
               Stay here
             </button>
             <span className="countdown-track" aria-hidden="true">
-              <span className={`countdown-bar${movingOn ? ' countdown-short' : ''}`} onAnimationEnd={movingOn ? onNext : retry} />
+              <span className="countdown-bar" onAnimationEnd={movingOn ? onNext : retry} />
             </span>
           </div>
         )}

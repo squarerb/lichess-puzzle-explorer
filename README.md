@@ -14,6 +14,7 @@ A chess puzzle trainer with over 30,000 puzzles from the [Lichess puzzle databas
 - Play the daily puzzle, which is the same for everyone
 - Review the puzzles you missed a few days later
 - See how many you can solve in Puzzle Rush
+- Send your Rush run to a friend, who gets the same puzzles and races you whenever they like
 - Try King of the Hill puzzles, where getting your king to the centre also wins
 - Track your rating, streaks and weakest themes
 - Sign in to keep your progress on all your devices

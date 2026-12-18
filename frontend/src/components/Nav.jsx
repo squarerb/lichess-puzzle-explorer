@@ -32,7 +32,7 @@ export const Brand = () => (
 )
 
 // Pages that belong to a menu entry without being one themselves.
-const PARENT = { daily: 'browse', puzzle: 'browse', puzzles: 'ideas', hill: 'ideas' }
+const PARENT = { daily: 'browse', puzzle: 'browse', puzzles: 'ideas', hill: 'ideas', race: 'rush' }
 
 // The bar at the top. On narrow screens its links become a tab bar at the
 // bottom, within reach of a thumb.

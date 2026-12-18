@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Chess } from 'chess.js'
 import puzzles from '../data/hill.json'
-import { explainHillMove, levelOf, reachesHill } from './hill'
+import { LEVELS, explainHillMove, levelOf, reachesHill } from './hill'
 
 const toMove = (uci) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })
 
@@ -20,7 +20,7 @@ describe('King of the Hill puzzles', () => {
 
   it('have their own ids and a spread of levels', () => {
     expect(new Set(puzzles.map((p) => p.id)).size).toBe(puzzles.length)
-    for (const level of [0, 1, 2]) expect(puzzles.filter((p) => levelOf(p) === level).length).toBeGreaterThan(20)
+    for (const level of LEVELS.keys()) expect(puzzles.filter((p) => levelOf(p) === level).length).toBeGreaterThan(100)
   })
 })
 

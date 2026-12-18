@@ -92,10 +92,11 @@ export function themeLabel(theme) {
   return words[0].toUpperCase() + words.slice(1)
 }
 
+// The same names and bands as the Browse filter.
 const DIFFICULTY = [
   [1200, 'Easy'],
   [1800, 'Medium'],
   [2400, 'Hard'],
-  [Infinity, 'Very hard'],
+  [Infinity, 'Expert'],
 ]
 export const difficultyName = (rating) => DIFFICULTY.find(([below]) => rating < below)[1]

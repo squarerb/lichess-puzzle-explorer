@@ -44,6 +44,7 @@ const PAGE_TITLES = {
   puzzle: 'Puzzle',
   review: 'Review mistakes',
   rush: 'Puzzle Rush',
+  race: 'Puzzle race',
   hill: 'King of the Hill',
   stats: 'Your stats',
 }
@@ -73,7 +74,7 @@ function firstDueReview(stats, excludeId) {
 }
 
 // Pages: browse (home), daily, play, play/<theme>, play/custom (whatever is set on the
-// browse page), ideas, puzzle/<id>, review, rush, stats.
+// browse page), ideas, puzzle/<id>, review, rush, race/<code>, stats.
 export default function App() {
   const [page = 'browse', arg] = useRoute()
   const [theme, setTheme] = useState(getInitialTheme)
@@ -325,7 +326,8 @@ export default function App() {
       </>
     ),
     hill: () => <KingOfTheHill id={arg} />,
-    rush: () => <PuzzleRush stats={stats} onStatsChange={setStats} onOpenPuzzle={openPuzzle} />,
+    rush: () => <PuzzleRush key="rush" stats={stats} onStatsChange={setStats} />,
+    race: () => <PuzzleRush key={arg ?? 'none'} code={arg ?? 'none'} stats={stats} onStatsChange={setStats} />,
     stats: () => (
       <>
         <div className="page-head">

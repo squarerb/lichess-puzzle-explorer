@@ -9,7 +9,7 @@ const DEBOUNCE_MS = 120
 // puzzle rating numbers. Ranges are approximate but line up roughly with
 // how Lichess itself buckets puzzle difficulty.
 const DIFFICULTY_PRESETS = [
-  { label: 'Beginner', min: 400, max: 1200 },
+  { label: 'Easy', min: 400, max: 1200 },
   { label: 'Medium', min: 1200, max: 1800 },
   { label: 'Hard', min: 1800, max: 2400 },
   { label: 'Expert', min: 2400, max: 3200 },

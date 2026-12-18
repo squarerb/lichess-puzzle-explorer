@@ -1,13 +1,14 @@
 """Finds King of the Hill puzzles in Lichess games: positions, right after a
 mistake, where exactly one move wins. Run: find_puzzles.py games.pgn.zst engine out.json [max_games]"""
-import io, json, math, multiprocessing as mp, re, sys
+import collections, io, json, math, multiprocessing as mp, os, re, sys
 import chess, chess.engine, chess.pgn, chess.variant, zstandard
 
 SCAN = chess.engine.Limit(nodes=25_000)      # quick look at every position
+PROBE = chess.engine.Limit(nodes=300_000)    # is there a forced win after this mistake?
 CHECK = chess.engine.Limit(nodes=1_200_000)  # careful look at the promising ones
 REPLY = chess.engine.Limit(nodes=500_000)
 CENTRE = {chess.D4, chess.E4, chess.D5, chess.E5}
-MAX_SOLVER_MOVES = 5
+MAX_SOLVER_MOVES = 8
 
 def chance(score):
     """Winning chances from -1 to 1."""
@@ -76,44 +77,66 @@ def solve(board):
             return None
     return None
 
+def wins_at_once(board):
+    for move in board.legal_moves:
+        if board.piece_type_at(move.from_square) == chess.KING and move.to_square in CENTRE:
+            return True
+        if board.gives_check(move):
+            board.push(move)
+            mate = board.is_checkmate()
+            board.pop()
+            if mate:
+                return True
+    return False
+
 def search(text):
+    found = []
     try:
         game = chess.pgn.read_game(io.StringIO(text))
         if game is None or not isinstance(game.board(), chess.variant.KingOfTheHillBoard):
             return []
-        board, before = game.board(), 0.0
-        for move in game.mainline_moves():
+        board, before, h = game.board(), 0.0, game.headers
+        moves = list(game.mainline_moves())
+        for i, move in enumerate(moves):
             board.push(move)
             if board.is_game_over():
                 break
+            if wins_at_once(board):  # a one-move puzzle, and there are plenty of those
+                before = 1.0
+                continue
             score = engine.analyse(board, SCAN)["score"].relative
-            now = chance(score)
-            # `before` was the mover's view of the last position.
-            if board.ply() >= 10 and score.is_mate() and score.mate() > 0 and -before < 0.35:
-                found = solve(board)
-                if found:
-                    line, end = found
-                    start = board.copy()
-                    setup = start.pop()
-                    h = game.headers
-                    return [{"id": "", "fen": start.fen(), "moves": [setup.uci()] + [m.uci() for m in line], "end": end,
-                             "elo": (int(h["WhiteElo"]) + int(h["BlackElo"])) // 2, "gameUrl": h["Site"] + ("/black" if board.turn == chess.BLACK else "") + f"#{board.ply()}"}]
+            now, mistake = chance(score), -before < 0.35  # `before` was the mover's view
             before = now
+            if board.ply() < 10 or not mistake or now < 0.75:
+                continue
+            if not score.is_mate():
+                score = engine.analyse(board, PROBE)["score"].relative
+            if not (score.is_mate() and score.mate() > 0):
+                continue
+            solved = solve(board)
+            if solved:
+                line, end = solved
+                start = board.copy()
+                setup = start.pop()
+                white = board.turn == chess.WHITE
+                found.append({"fen": start.fen(), "moves": [setup.uci()] + [m.uci() for m in line], "end": end,
+                    # What the player did in the game, to judge the difficulty by.
+                    "played": moves[i + 1].uci() if i + 1 < len(moves) else None, "elo": int(h["WhiteElo" if white else "BlackElo"]), "tc": h["TimeControl"],
+                    "gameUrl": h["Site"] + ("" if white else "/black") + f"#{board.ply()}"})
     except (chess.engine.EngineError, ValueError, KeyError):
         pass
-    return []
+    return found
 
 if __name__ == "__main__":
-    path, engine_path, out, limit = sys.argv[1:4] + [int(sys.argv[4]) if len(sys.argv) > 4 else 10**9]
+    path, engine_path, out = sys.argv[1:4]
+    limit = int(sys.argv[4]) if len(sys.argv) > 4 else 10**9
     found = []
-    with mp.Pool(8, init, (engine_path,)) as pool:
+    with mp.Pool(os.cpu_count(), init, (engine_path,)) as pool:
         for i, r in enumerate(pool.imap_unordered(search, games(path, limit), chunksize=2), 1):
             found += r
-            if sum(len(f["moves"]) > 2 for f in found) >= 220:
-                pool.terminate()
-                break
             if i % 200 == 0:
-                print(i, "games", len(found), "puzzles", sum(len(f["moves"]) > 2 for f in found), "longer", flush=True)
-                json.dump(found, open(out, "w"))
+                print(i, "games", len(found), "puzzles", collections.Counter(len(f["moves"]) // 2 for f in found), flush=True)
+                json.dump(found, open(out + ".tmp", "w"))
+                os.replace(out + ".tmp", out)
     json.dump(found, open(out, "w"))
     print("done", len(found))

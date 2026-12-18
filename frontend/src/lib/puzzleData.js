@@ -88,7 +88,10 @@ export function pickNearRating(puzzles, rating) {
 
 // 'Queens_Gambit_Declined' -> "Queen's Gambit Declined"-ish display name.
 export function openingName(tag) {
-  return tag.replace(/_/g, ' ').replace(/\b(Queens|Kings)\b/g, (m) => m.slice(0, -1) + "'s")
+  return tag
+    .replace(/_/g, ' ')
+    .replace(/\b(Queens|Kings|Bishops|Petrovs|Anderssens|Gedults)\b/g, (m) => m.slice(0, -1) + "'s")
+    .replace(/\bVant\b/, "Van't")
 }
 
 // Opening families (first openingTag) with enough puzzles to be worth
