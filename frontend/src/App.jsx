@@ -6,8 +6,10 @@ import StatsPanel from './components/StatsPanel'
 import BackgroundPieces from './components/BackgroundPieces'
 import AuthStatus from './components/AuthStatus'
 import AuthPanel from './components/AuthPanel'
+import NewPassword from './components/NewPassword'
 import Modal from './components/Modal'
 import ThemeToggle from './components/ThemeToggle'
+import SoundToggle from './components/SoundToggle'
 import WelcomeBanner from './components/WelcomeBanner'
 import TrainingBar from './components/TrainingBar'
 import PuzzleRush from './components/PuzzleRush'
@@ -16,6 +18,7 @@ import { dateKey, getDailyPuzzle } from './lib/daily'
 import { dueReviewIds, nextReviewDue, formatDueIn } from './lib/review'
 import { loadStats, setSyncUser, syncNow } from './lib/stats'
 import { useAuthSession } from './lib/useAuthSession'
+import { emailLinkFailed } from './lib/supabaseClient'
 import { getInitialTheme, applyTheme } from './lib/theme'
 import meta from './data/meta.json'
 
@@ -71,10 +74,11 @@ export default function App() {
   const [activePuzzle, setActivePuzzle] = useState(() => pickFreePuzzle(allPuzzles, stats, null, matchRating))
   const [mode, setMode] = useState('free') // free | daily | review
   const filtered = useMemo(() => filterPuzzles(allPuzzles, filters), [allPuzzles, filters])
-  const { session } = useAuthSession()
+  const { session, recovery, endRecovery } = useAuthSession()
   const userId = session?.user.id ?? null
   const [syncFailed, setSyncFailed] = useState(false)
-  const [signInOpen, setSignInOpen] = useState(false)
+  const [signInOpen, setSignInOpen] = useState(emailLinkFailed)
+  const [linkFailed, setLinkFailed] = useState(emailLinkFailed)
 
   useEffect(() => {
     applyTheme(theme)
@@ -116,6 +120,11 @@ export default function App() {
   const dueCount = useMemo(() => dueReviewIds(stats.review, now).filter((id) => getPuzzleById(id)).length, [stats.review, now])
   const today = dateKey(new Date(now))
   const dailyPuzzle = useMemo(() => getDailyPuzzle(today), [today])
+
+  function closeSignIn() {
+    setSignInOpen(false)
+    setLinkFailed(false)
+  }
 
   function updateMatchRating(value) {
     setMatchRating(value)
@@ -211,12 +220,17 @@ export default function App() {
             ))}
           </nav>
           <AuthStatus session={session} onSignInClick={() => setSignInOpen(true)} />
+          <SoundToggle />
           <ThemeToggle theme={theme} onToggle={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} />
         </div>
       </header>
 
-      <Modal open={signInOpen} onClose={() => setSignInOpen(false)} title="Sign in">
-        <AuthPanel session={session} />
+      <Modal open={signInOpen} onClose={closeSignIn} title="Sign in">
+        <AuthPanel session={session} linkFailed={linkFailed} />
+      </Modal>
+
+      <Modal open={recovery} onClose={endRecovery} title="Choose a new password">
+        <NewPassword onDone={endRecovery} />
       </Modal>
 
       <div className="app-body">

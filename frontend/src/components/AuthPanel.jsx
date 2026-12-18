@@ -11,11 +11,13 @@ const PrivacyLink = () => (
   </a>
 )
 
-export default function AuthPanel({ session }) {
-  const [mode, setMode] = useState('signin') // signin | signup
+export default function AuthPanel({ session, linkFailed = false }) {
+  const [mode, setMode] = useState(linkFailed ? 'reset' : 'signin') // signin | signup | reset
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState(
+    linkFailed ? 'That link has expired or was already used. Enter your email to get a new one.' : ''
+  )
   const [loading, setLoading] = useState(false)
   const [captchaToken, setCaptchaToken] = useState(null)
   const [turnstileResetKey, setTurnstileResetKey] = useState(0)
@@ -29,6 +31,20 @@ export default function AuthPanel({ session }) {
     setLoading(true)
     setStatus('')
     try {
+      if (mode === 'reset') {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          captchaToken,
+          redirectTo: window.location.origin + import.meta.env.BASE_URL,
+        })
+        if (error) console.warn('Password reset email failed:', error.message)
+        // Worded so it doesn't reveal who has an account.
+        setStatus(
+          error
+            ? "The reset email couldn't be sent right now. Please try again later."
+            : `If there's an account for ${email}, a reset link is on its way. Check your spam folder too.`
+        )
+        return
+      }
       const { data, error } =
         mode === 'signin'
           ? await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } })
@@ -49,6 +65,11 @@ export default function AuthPanel({ session }) {
       setCaptchaToken(null)
       setTurnstileResetKey((k) => k + 1)
     }
+  }
+
+  function switchMode(next) {
+    setMode(next)
+    setStatus('')
   }
 
   async function handleSignOut() {
@@ -76,10 +97,11 @@ export default function AuthPanel({ session }) {
 
   return (
     <div className="auth-panel">
-      <div className="auth-title">{mode === 'signin' ? 'Sign in' : 'Create an account'}</div>
+      <div className="auth-title">{{ signin: 'Sign in', signup: 'Create an account', reset: 'Reset your password' }[mode]}</div>
       <p className="auth-note">
-        Sync your solve history and stats across devices. Without an account, your progress stays
-        on this device only.
+        {mode === 'reset'
+          ? "Enter your email and we'll send you a link to choose a new password."
+          : 'Sync your solve history and stats across devices. Without an account, your progress stays on this device only.'}
       </p>
 
       <form className="auth-form" onSubmit={handleSubmit}>
@@ -87,6 +109,7 @@ export default function AuthPanel({ session }) {
           <span className="auth-field-label">Email</span>
           <input
             type="email"
+            autoComplete="email"
             placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -94,17 +117,20 @@ export default function AuthPanel({ session }) {
           />
         </label>
 
-        <label className="auth-field">
-          <span className="auth-field-label">Password</span>
-          <input
-            type="password"
-            placeholder="At least 6 characters"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            minLength={6}
-          />
-        </label>
+        {mode !== 'reset' && (
+          <label className="auth-field">
+            <span className="auth-field-label">Password</span>
+            <input
+              type="password"
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+              placeholder="At least 6 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={6}
+            />
+          </label>
+        )}
 
         <Turnstile
           onVerify={setCaptchaToken}
@@ -117,17 +143,18 @@ export default function AuthPanel({ session }) {
         />
 
         <button className="btn auth-submit" type="submit" disabled={loading || !captchaToken}>
-          {loading ? '…' : mode === 'signin' ? 'Sign in' : 'Sign up'}
+          {loading ? '…' : { signin: 'Sign in', signup: 'Sign up', reset: 'Send reset link' }[mode]}
         </button>
 
-        {status && <div className="auth-status">{status}</div>}
+        {status && <div className="auth-status" role="status">{status}</div>}
 
-        <button
-          className="auth-link"
-          type="button"
-          onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
-        >
-          {mode === 'signin' ? "Don't have an account? Sign up" : 'Already have an account? Sign in'}
+        {mode === 'signin' && (
+          <button className="auth-link" type="button" onClick={() => switchMode('reset')}>
+            Forgot your password?
+          </button>
+        )}
+        <button className="auth-link" type="button" onClick={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}>
+          {{ signin: "Don't have an account? Sign up", signup: 'Already have an account? Sign in', reset: 'Back to sign in' }[mode]}
         </button>
         <PrivacyLink />
       </form>

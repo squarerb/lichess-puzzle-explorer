@@ -223,7 +223,7 @@ button {
 
 @media (max-width: 860px) {
   .app-body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -417,7 +417,7 @@ input[type='text'] {
 
 @media (max-width: 860px) {
   .solve-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -539,6 +539,48 @@ input[type='text'] {
 }
 
 .move-number {
+  color: var(--ivory-dim);
+}
+
+.move-jump {
+  background: none;
+  border: none;
+  border-radius: 4px;
+  padding: 0 3px;
+  margin: 0 -3px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.move-jump:hover {
+  background: var(--surface-3);
+}
+
+.move-jump.active {
+  background: var(--brass);
+  color: #241d17;
+}
+
+.step-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.step-controls .btn {
+  min-width: 44px;
+  padding: 8px 0;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.step-count {
+  min-width: 56px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
   color: var(--ivory-dim);
 }
 
@@ -1542,7 +1584,10 @@ input[type='text'] {
   .training-mode {
     flex: 1;
     justify-content: center;
-    padding: 8px 8px;
+    padding: 8px 4px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
   }
 
   .focus-card {

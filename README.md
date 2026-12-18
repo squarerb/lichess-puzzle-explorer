@@ -8,6 +8,7 @@ A chess puzzle trainer with over 30,000 puzzles from the [Lichess puzzle databas
 
 - Browse puzzles by theme, difficulty, rating or opening
 - Solve them by dragging or clicking the pieces, with hints if you get stuck
+- Step through the solution move by move when you miss one
 - Play the daily puzzle, which is the same for everyone
 - Review the puzzles you missed a few days later
 - See how many you can solve in Puzzle Rush

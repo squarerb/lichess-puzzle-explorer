@@ -4,6 +4,7 @@ import { Chessboard } from 'react-chessboard'
 import { recordResult } from '../lib/stats'
 import { getAllPuzzles } from '../lib/puzzleData'
 import { themeDescription } from '../lib/themeGlossary'
+import { playSound } from '../lib/sound'
 
 // How long a wrong move stays on the board (cross + shake) before the
 // puzzle automatically resets to its starting position.
@@ -14,6 +15,11 @@ const RUSH_SOLVED_PAUSE_MS = 450
 // Delay before the opponent's automatic reply, long enough for the
 // correct-move tick to register.
 const REPLY_DELAY_MS = 500
+
+// Time between moves when "Show solution" plays the line out.
+const PLAYBACK_MS = 900
+
+const LAST_MOVE_STYLE = { backgroundColor: 'rgba(221, 179, 90, 0.55)' }
 
 // The square the last player move landed on and whether it was right:
 // { square, kind: 'correct' | 'wrong' }. Read by BoardSquare via context so
@@ -56,6 +62,10 @@ function uciToMoveObj(uci) {
   }
 }
 
+function playMoveSound(move) {
+  playSound(move.captured ? 'capture' : 'move')
+}
+
 function moveToUci(move) {
   return move.from + move.to + (move.promotion ? move.promotion : '')
 }
@@ -86,7 +96,12 @@ export default function PuzzleBoard({
   const [hintSquare, setHintSquare] = useState(null)
   const [hintShownThisMove, setHintShownThisMove] = useState(false)
   const [hintUsedThisPuzzle, setHintUsedThisPuzzle] = useState(false)
-  const [moveHistory, setMoveHistory] = useState([])
+  const [moveHistory, setMoveHistory] = useState([]) // chess.js verbose moves, each with its position in `after`
+  const [lastMove, setLastMove] = useState(null)
+  // Once the puzzle is over: how many moves of moveHistory the board shows.
+  // Null while it's still being solved.
+  const [viewed, setViewed] = useState(null)
+  const [playing, setPlaying] = useState(false) // the solution is playing out by itself
   const [selectedSquare, setSelectedSquare] = useState(null)
   const [moveMark, setMoveMark] = useState(null)
   const [pendingPromotion, setPendingPromotion] = useState(null) // { from, to } for click-to-move
@@ -107,27 +122,75 @@ export default function PuzzleBoard({
 
   useEffect(() => clearTimers, [])
 
+  function viewMove(count) {
+    const next = Math.min(Math.max(count, 1), moveHistory.length)
+    if (next === viewed) return
+    setMoveMark(null)
+    setViewed(next)
+    playMoveSound(moveHistory[next - 1])
+  }
+
+  function stepTo(count) {
+    setPlaying(false)
+    viewMove(count)
+  }
+
   useEffect(() => {
-    if (!puzzle) return
+    if (!playing) return
+    if (viewed >= moveHistory.length) {
+      setPlaying(false)
+      return
+    }
+    const id = setTimeout(() => viewMove(viewed + 1), PLAYBACK_MS)
+    return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, viewed, moveHistory])
+
+  // Left and right arrow keys step through a finished puzzle.
+  useEffect(() => {
+    if (viewed == null || rush) return
+    function onKeyDown(e) {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, select, textarea, .modal-dialog')) return
+      if (e.key === 'ArrowLeft') stepTo(viewed - 1)
+      else if (e.key === 'ArrowRight') stepTo(viewed + 1)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
+
+  // Puts the board at the start of the puzzle, with the opponent's first move
+  // already played.
+  function setUpBoard() {
     clearTimers()
     setMoveMark(null)
     setPendingPromotion(null)
     const game = new Chess(puzzle.fen)
-    game.move(uciToMoveObj(puzzle.moves[0]))
+    setLastMove(game.move(uciToMoveObj(puzzle.moves[0])))
     gameRef.current = game
     setFen(game.fen())
+    setMoveHistory(game.history({ verbose: true }))
     setMoveIndex(1)
     setStatus('thinking')
-    setResultRecorded(false)
     setHintSquare(null)
     setHintShownThisMove(false)
     setHintUsedThisPuzzle(false)
-    setMoveHistory(game.history())
     setSelectedSquare(null)
+    setViewed(null)
+    setPlaying(false)
+    return game
+  }
+
+  useEffect(() => {
+    if (!puzzle) return
+    const game = setUpBoard()
+    setResultRecorded(false)
     setOrientation(game.turn() === 'w' ? 'white' : 'black')
     setMissed(false)
     setSolveTimeMs(null)
     startTimeRef.current = Date.now()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [puzzle])
 
   const totalPlayerMoves = useMemo(() => {
@@ -157,6 +220,8 @@ export default function PuzzleBoard({
 
   function finishSolved() {
     setStatus('correct')
+    playSound('solved')
+    setViewed(gameRef.current.history().length)
     if (!resultRecorded && !missed) setSolveTimeMs(Date.now() - startTimeRef.current)
     record('solved')
     if (rush) replyTimerRef.current = setTimeout(() => onPuzzleEnd?.('solved'), RUSH_SOLVED_PAUSE_MS)
@@ -194,6 +259,8 @@ export default function PuzzleBoard({
       // shake show on the square it landed on, mark the attempt failed, then
       // reset to the puzzle start unless "Try again" is clicked first.
       setFen(game.fen())
+      setLastMove(move)
+      playSound('wrong')
       setMoveMark({ square: move.to, kind: 'wrong' })
       setHintSquare(null)
       finishFailed()
@@ -205,7 +272,9 @@ export default function PuzzleBoard({
     }
 
     setFen(game.fen())
-    setMoveHistory(game.history())
+    setLastMove(move)
+    playMoveSound(move)
+    setMoveHistory(game.history({ verbose: true }))
     setMoveMark({ square: move.to, kind: 'correct' })
     setHintSquare(null) // clear any hint highlight once a move is played
     setHintShownThisMove(false) // and re-enable the hint button for the next move in this puzzle
@@ -221,9 +290,11 @@ export default function PuzzleBoard({
     replyTimerRef.current = setTimeout(() => {
       replyTimerRef.current = null
       const reply = puzzle.moves[nextIndex]
-      game.move(uciToMoveObj(reply))
+      const replyMove = game.move(uciToMoveObj(reply))
       setFen(game.fen())
-      setMoveHistory(game.history())
+      setLastMove(replyMove)
+      playMoveSound(replyMove)
+      setMoveHistory(game.history({ verbose: true }))
       setMoveIndex(nextIndex + 1)
       setMoveMark(null)
     }, REPLY_DELAY_MS)
@@ -302,6 +373,7 @@ export default function PuzzleBoard({
     setHintUsedThisPuzzle(true)
   }
 
+  // Goes back to the start of the puzzle and plays the solution out.
   function showSolution() {
     if (!gameRef.current || !puzzle) return
     clearTimers()
@@ -313,28 +385,17 @@ export default function PuzzleBoard({
     }
     gameRef.current = game
     setFen(game.fen())
-    setMoveHistory(game.history())
+    setMoveHistory(game.history({ verbose: true }))
     setMoveIndex(puzzle.moves.length)
+    setHintSquare(null)
     setSelectedSquare(null)
+    setViewed(1)
+    setPlaying(true)
     finishFailed()
   }
 
   function retry() {
-    if (!puzzle) return
-    clearTimers()
-    setMoveMark(null)
-    setPendingPromotion(null)
-    const game = new Chess(puzzle.fen)
-    game.move(uciToMoveObj(puzzle.moves[0]))
-    gameRef.current = game
-    setFen(game.fen())
-    setMoveHistory(game.history())
-    setMoveIndex(1)
-    setStatus('thinking')
-    setHintSquare(null)
-    setHintShownThisMove(false)
-    setHintUsedThisPuzzle(false)
-    setSelectedSquare(null)
+    if (puzzle) setUpBoard()
   }
 
   if (!puzzle) {
@@ -346,9 +407,14 @@ export default function PuzzleBoard({
     )
   }
 
+  const viewedMove = viewed != null ? moveHistory[viewed - 1] : null
+  const boardFen = viewedMove?.after ?? fen
+  const highlighted = viewedMove ?? lastMove
+  const solutionShown = viewed != null && status === 'incorrect'
+
   // Side to move comes straight from the FEN, so it also flips during the
   // opponent's automatic reply. The solver always plays `orientation`.
-  const sideToMove = fen.split(' ')[1] === 'b' ? 'black' : 'white'
+  const sideToMove = boardFen.split(' ')[1] === 'b' ? 'black' : 'white'
   const sideLabel = (c) => (c === 'white' ? 'White' : 'Black')
 
   const timeText = solveTimeMs != null ? ` in ${(solveTimeMs / 1000).toFixed(1)}s` : ''
@@ -360,14 +426,20 @@ export default function PuzzleBoard({
       : status === 'incorrect'
         ? rush
           ? 'Missed.'
-          : 'Not the move. Try again or see the solution.'
+          : solutionShown
+            ? 'Here is the solution.'
+            : 'Not the move. Try again or see the solution.'
         : missed
           ? `Not quite. Have another go for ${sideLabel(orientation)}, or see the solution.`
           : `Find the best move for ${sideLabel(orientation)}.`
 
   const squareStyles = {}
+  if (highlighted) {
+    squareStyles[highlighted.from] = LAST_MOVE_STYLE
+    squareStyles[highlighted.to] = LAST_MOVE_STYLE
+  }
   if (hintSquare) {
-    squareStyles[hintSquare] = { boxShadow: 'inset 0 0 0 4px var(--brass-bright)' }
+    squareStyles[hintSquare] = { ...(squareStyles[hintSquare] || {}), boxShadow: 'inset 0 0 0 4px var(--brass-bright)' }
   }
   if (selectedSquare) {
     squareStyles[selectedSquare] = {
@@ -382,7 +454,7 @@ export default function PuzzleBoard({
       <div className="board-wrap">
         <MoveMarkContext.Provider value={moveMark}>
         <Chessboard
-          position={fen}
+          position={boardFen}
           onPieceDrop={onPieceDrop}
           onSquareClick={onSquareClick}
           boardOrientation={orientation}
@@ -443,15 +515,37 @@ export default function PuzzleBoard({
               <button className="btn btn-secondary" onClick={retry} type="button">
                 Try again
               </button>
-              <button className="btn btn-secondary" onClick={showSolution} type="button">
-                Show solution
-              </button>
+              {!solutionShown && (
+                <button className="btn btn-secondary" onClick={showSolution} type="button">
+                  Show solution
+                </button>
+              )}
             </>
           )}
           <button className="btn" onClick={onNext} type="button">
             {nextLabel}
           </button>
         </div>
+        )}
+
+        {!rush && viewed != null && (
+          <div className="step-controls" role="group" aria-label="Step through the moves">
+            <button className="btn btn-secondary" onClick={() => stepTo(1)} disabled={viewed <= 1} aria-label="First move" type="button">
+              «
+            </button>
+            <button className="btn btn-secondary" onClick={() => stepTo(viewed - 1)} disabled={viewed <= 1} aria-label="Previous move" type="button">
+              ‹
+            </button>
+            <span className="step-count">
+              {viewed} / {moveHistory.length}
+            </span>
+            <button className="btn btn-secondary" onClick={() => stepTo(viewed + 1)} disabled={viewed >= moveHistory.length} aria-label="Next move" type="button">
+              ›
+            </button>
+            <button className="btn btn-secondary" onClick={() => stepTo(moveHistory.length)} disabled={viewed >= moveHistory.length} aria-label="Last move" type="button">
+              »
+            </button>
+          </div>
         )}
 
         {!rush && (
@@ -462,10 +556,21 @@ export default function PuzzleBoard({
               <div className="moves-empty">—</div>
             ) : (
               <ol className="moves-list">
-                {moveHistory.map((san, i) => (
+                {moveHistory.map((move, i) => (
                   <li key={i}>
                     {i % 2 === 0 && <span className="move-number">{Math.floor(i / 2) + 1}.</span>}
-                    <span className="move-san">{san}</span>
+                    {viewed != null ? (
+                      <button
+                        className={`move-san move-jump${viewed === i + 1 ? ' active' : ''}`}
+                        aria-current={viewed === i + 1 ? 'step' : undefined}
+                        onClick={() => stepTo(i + 1)}
+                        type="button"
+                      >
+                        {move.san}
+                      </button>
+                    ) : (
+                      <span className="move-san">{move.san}</span>
+                    )}
                   </li>
                 ))}
               </ol>
