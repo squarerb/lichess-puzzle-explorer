@@ -5,6 +5,12 @@ import Turnstile from './Turnstile'
 const UNREACHABLE =
   "Can't reach the account server right now. Please try again later. Your progress is still saved on this device."
 
+const PrivacyLink = () => (
+  <a className="auth-link" href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noreferrer">
+    Privacy
+  </a>
+)
+
 export default function AuthPanel({ session }) {
   const [mode, setMode] = useState('signin') // signin | signup
   const [email, setEmail] = useState('')
@@ -62,6 +68,7 @@ export default function AuthPanel({ session }) {
             Sign out
           </button>
         </div>
+        <PrivacyLink />
         {status && <div className="auth-status">{status}</div>}
       </div>
     )
@@ -122,6 +129,7 @@ export default function AuthPanel({ session }) {
         >
           {mode === 'signin' ? "Don't have an account? Sign up" : 'Already have an account? Sign in'}
         </button>
+        <PrivacyLink />
       </form>
     </div>
   )
