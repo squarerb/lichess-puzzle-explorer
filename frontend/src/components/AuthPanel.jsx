@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import Turnstile from './Turnstile'
 
+// Off until Supabase can send email (Authentication > Emails > SMTP Settings).
+// Everything else the password reset needs is in place.
+const CAN_SEND_RESET_EMAILS = false
+
 const UNREACHABLE =
   "Can't reach the account server right now. Please try again later. Your progress is still saved on this device."
 
@@ -12,11 +16,13 @@ const PrivacyLink = () => (
 )
 
 export default function AuthPanel({ session, linkFailed = false }) {
-  const [mode, setMode] = useState(linkFailed ? 'reset' : 'signin') // signin | signup | reset
+  const [mode, setMode] = useState(linkFailed && CAN_SEND_RESET_EMAILS ? 'reset' : 'signin') // signin | signup | reset
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [status, setStatus] = useState(
-    linkFailed ? 'That link has expired or was already used. Enter your email to get a new one.' : ''
+    linkFailed
+      ? `That link has expired or was already used.${CAN_SEND_RESET_EMAILS ? ' Enter your email to get a new one.' : ''}`
+      : ''
   )
   const [loading, setLoading] = useState(false)
   const [captchaToken, setCaptchaToken] = useState(null)
@@ -148,7 +154,7 @@ export default function AuthPanel({ session, linkFailed = false }) {
 
         {status && <div className="auth-status" role="status">{status}</div>}
 
-        {mode === 'signin' && (
+        {CAN_SEND_RESET_EMAILS && mode === 'signin' && (
           <button className="auth-link" type="button" onClick={() => switchMode('reset')}>
             Forgot your password?
           </button>
