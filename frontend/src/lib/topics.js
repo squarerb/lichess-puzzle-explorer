@@ -1,4 +1,4 @@
-// The ideas on the Puzzles page, in plain words. `theme` is the Lichess tag.
+// The ideas on the Ideas page, in plain words. `theme` is the Lichess tag.
 export const TOPICS = [
   {
     title: 'Good first ideas',

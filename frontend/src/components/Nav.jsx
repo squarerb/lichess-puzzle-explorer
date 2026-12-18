@@ -6,7 +6,7 @@ import ThemeToggle from './ThemeToggle'
 const ICONS = {
   browse: 'M11 18a7 7 0 100-14 7 7 0 000 14zM16 16l4.5 4.5',
   play: 'M8 5l11 7-11 7z',
-  puzzles: 'M4 4.5h6.5V11H4zM13.5 4.5H20V11h-6.5zM4 14h6.5v6.5H4zM13.5 14H20v6.5h-6.5z',
+  ideas: 'M4 4.5h6.5V11H4zM13.5 4.5H20V11h-6.5zM4 14h6.5v6.5H4zM13.5 14H20v6.5h-6.5z',
   review: 'M4 8h11.5a4 4 0 010 8H4M7 5L4 8l3 3',
   stats: 'M5 20v-7M12 20V4M19 20v-11',
   rush: 'M13 3L5 14h6l-1 7 8-11h-6z',
@@ -32,12 +32,12 @@ export const Brand = () => (
 )
 
 // Pages that belong to a menu entry without being one themselves.
-const PARENT = { daily: 'browse', puzzle: 'browse' }
+const PARENT = { daily: 'browse', puzzle: 'browse', puzzles: 'ideas' }
 
 // The bar at the top. On narrow screens its links become a tab bar at the
 // bottom, within reach of a thumb.
 export default function Nav({ page, arg, stats, dueCount, session, onSignIn, theme, onToggleTheme }) {
-  const current = page === 'play' && arg ? (arg === 'custom' ? 'browse' : 'puzzles') : PARENT[page] ?? page
+  const current = page === 'play' && arg ? (arg === 'custom' ? 'browse' : 'ideas') : PARENT[page] ?? page
 
   const link = (name, label, extra) => (
     <a className="nav-link" href={`#/${name}`} aria-current={current === name ? 'page' : undefined}>
@@ -55,7 +55,7 @@ export default function Nav({ page, arg, stats, dueCount, session, onSignIn, the
       <nav className="nav-links" aria-label="Main">
         {link('browse', 'Browse')}
         {link('play', 'Play')}
-        {link('puzzles', 'Puzzles')}
+        {link('ideas', 'Ideas')}
         {link('review', 'Review', dueCount > 0 && <b className="nav-count" role="img" aria-label={`${dueCount} due`}>{dueCount}</b>)}
         {link('rush', 'Rush')}
         {link('stats', 'Stats')}

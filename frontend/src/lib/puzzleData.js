@@ -1,6 +1,8 @@
 // Loads the sharded puzzle JSON and exposes simple filter helpers. Shards are
 // produced by data-prep/build_dataset.py.
 
+import { themeLabel } from './topics'
+
 let allPuzzles = null
 let loading = null
 
@@ -20,13 +22,15 @@ export function getAllPuzzles() {
 }
 
 export function filterPuzzles(puzzles, { themes = [], minRating = 0, maxRating = 4000, search = '', opening = '' } = {}) {
+  const q = search.trim().toLowerCase()
+  // Ideas can be found by the name shown on the site or by the Lichess tag.
+  const found = q ? new Set([...getThemeCounts().keys()].filter((t) => `${t} ${themeLabel(t)}`.toLowerCase().includes(q))) : null
   return puzzles.filter((p) => {
     if (p.rating < minRating || p.rating > maxRating) return false
     if (opening && p.openingTags[0] !== opening) return false
     if (themes.length > 0 && !themes.some((t) => p.themes.includes(t))) return false
-    if (search) {
-      const q = search.toLowerCase()
-      const hay = (p.id + ' ' + p.themes.join(' ') + ' ' + p.openingTags.join(' ')).toLowerCase()
+    if (q && !p.themes.some((t) => found.has(t))) {
+      const hay = `${p.id} ${p.openingTags.join(' ')} ${p.openingTags.map(openingName).join(' ')}`.toLowerCase()
       if (!hay.includes(q)) return false
     }
     return true
@@ -41,6 +45,18 @@ export function getThemeCounts() {
   themeCounts = new Map()
   for (const p of getAllPuzzles()) for (const t of p.themes) themeCounts.set(t, (themeCounts.get(t) ?? 0) + 1)
   return themeCounts
+}
+
+// A fixed random number per puzzle, so the order below is mixed but stays put
+// while the site is open.
+let shuffle = null
+
+// Everything, mixed up, with the puzzles closest to `rating` first.
+export function getPuzzlesNear(rating) {
+  const all = getAllPuzzles()
+  shuffle ??= new Map(all.map((p) => [p, Math.random()]))
+  const key = new Map(all.map((p) => [p, Math.floor(Math.abs(p.rating - rating) / 100) + shuffle.get(p)]))
+  return [...all].sort((a, b) => key.get(a) - key.get(b))
 }
 
 export function pickRandom(puzzles) {

@@ -6,8 +6,8 @@ export default function Topics({ stats }) {
   return (
     <>
       <div className="page-head">
-        <h1>Puzzles</h1>
-        <p>Pick an idea to practise. You'll get puzzles close to your rating.</p>
+        <h1>Ideas</h1>
+        <p>Pick one to practise. You'll get puzzles close to your rating.</p>
       </div>
       {TOPICS.map((group) => (
         <section key={group.title} className="topic-group">

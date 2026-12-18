@@ -9,6 +9,7 @@ A chess puzzle trainer with over 30,000 puzzles from the [Lichess puzzle databas
 - Pick an idea to practise, like forks or pins, or search all the puzzles by rating and opening
 - Solve them by dragging or clicking the pieces, or with just the keyboard, with hints if you get stuck
 - Share a link to any puzzle
+- See why a wrong move is wrong, with the reply that beats it played on the board
 - Step through the solution move by move when you miss one
 - Play the daily puzzle, which is the same for everyone
 - Review the puzzles you missed a few days later
@@ -24,7 +25,7 @@ I wanted to practice chess tactics by theme and rating instead of taking whateve
 
 ## How it works
 
-A Python script downloads the Lichess database, keeps a good mix of puzzles for each theme and saves them as JSON files. The site loads those puzzles once and does all the filtering in your browser. Supabase handles accounts, syncing and the community totals.
+A Python script downloads the Lichess database, keeps a good mix of puzzles for each theme and saves them as JSON files. The site loads those puzzles once and does all the filtering in your browser. Supabase handles accounts, syncing and the community totals. When you get a move wrong, the Stockfish chess engine runs in your browser to find the best reply.
 
 It's built with React, Vite, chess.js and react-chessboard, and hosted on GitHub Pages.
 
@@ -42,4 +43,4 @@ You can run the tests with `npm test`. Anything pushed to `main` is tested and t
 
 ## License
 
-The code is under the [MIT license](LICENSE). The puzzles come from Lichess, who share them for free under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+The code is under the [MIT license](LICENSE). [Stockfish](https://stockfishchess.org) is included unchanged under its own [GPL license](frontend/public/engine/Copying.txt). The puzzles come from Lichess, who share them for free under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).

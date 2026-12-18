@@ -10,7 +10,7 @@ import StatsPanel from './components/StatsPanel'
 import AuthPanel from './components/AuthPanel'
 import NewPassword from './components/NewPassword'
 import Modal from './components/Modal'
-import { getAllPuzzles, filterPuzzles, pickRandom, pickNearRating, getPuzzleById } from './lib/puzzleData'
+import { getAllPuzzles, getPuzzlesNear, filterPuzzles, pickRandom, pickNearRating, getPuzzleById } from './lib/puzzleData'
 import { dateKey, dailyStreak, getDailyPuzzle } from './lib/daily'
 import { dueReviewIds, nextReviewDue, formatDueIn } from './lib/review'
 import { loadStats, setSyncUser, syncNow } from './lib/stats'
@@ -37,7 +37,8 @@ const NO_FILTERS = {
 const PAGE_TITLES = {
   daily: 'Daily puzzle',
   play: 'Play',
-  puzzles: 'Puzzles',
+  ideas: 'Ideas',
+  puzzles: 'Ideas',
   browse: 'Browse puzzles',
   puzzle: 'Puzzle',
   review: 'Review mistakes',
@@ -70,7 +71,7 @@ function firstDueReview(stats, excludeId) {
 }
 
 // Pages: browse (home), daily, play, play/<theme>, play/custom (whatever is set on the
-// browse page), puzzles, puzzle/<id>, review, rush, stats.
+// browse page), ideas, puzzle/<id>, review, rush, stats.
 export default function App() {
   const [page = 'browse', arg] = useRoute()
   const [theme, setTheme] = useState(getInitialTheme)
@@ -80,7 +81,12 @@ export default function App() {
   const [matchRating, setMatchRating] = useState(loadMatchRating)
   const [playPuzzle, setPlayPuzzle] = useState(null)
   const [reviewPuzzle, setReviewPuzzle] = useState(null)
-  const filtered = useMemo(() => filterPuzzles(allPuzzles, filters), [allPuzzles, filters])
+  // Reordered only when the rating has moved by about a hundred, so the list
+  // doesn't jump around after every puzzle.
+  const ratingStep = Math.round(stats.rating / 100) * 100
+  const ordered = useMemo(() => getPuzzlesNear(ratingStep), [ratingStep])
+  const filtered = useMemo(() => filterPuzzles(ordered, filters), [ordered, filters])
+  const solvedIds = useMemo(() => new Set(stats.history.filter((h) => h.result === 'solved').map((h) => h.id)), [stats.history])
   const { session, recovery, endRecovery } = useAuthSession()
   const userId = session?.user.id ?? null
   const [syncFailed, setSyncFailed] = useState(false)
@@ -248,12 +254,13 @@ export default function App() {
         {playPuzzle && board(playPuzzle, nextPlay)}
       </>
     ),
-    puzzles: () => <Topics stats={stats} />,
+    ideas: () => <Topics stats={stats} />,
+    puzzles: () => <Topics stats={stats} />, // the old address of Ideas
     browse: () => (
       <>
         <div className="page-head">
           <h1>Browse puzzles</h1>
-          <p>Narrow them down, then open one or play through them all.</p>
+          <p>The ones closest to your rating come first.</p>
         </div>
         <section className="callout daily-card" aria-label="Daily puzzle">
           <div>
@@ -275,6 +282,7 @@ export default function App() {
           <FilterPanel filters={filters} setFilters={setFilters} resultCount={filtered.length} onClear={() => setFilters(NO_FILTERS)} />
           <PuzzleList
             puzzles={filtered}
+            solvedIds={solvedIds}
             onSelect={(p) => {
               playFromRef.current = 'play/custom'
               openPuzzle(p)

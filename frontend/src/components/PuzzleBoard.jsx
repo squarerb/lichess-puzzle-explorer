@@ -5,11 +5,18 @@ import { recordResult } from '../lib/stats'
 import { getAllPuzzles } from '../lib/puzzleData'
 import { themeDescription } from '../lib/themeGlossary'
 import { playSound } from '../lib/sound'
+import { analyse } from '../lib/engine'
+import { explainMove } from '../lib/explain'
 import { difficultyName, themeLabel } from '../lib/topics'
 
 // How long a wrong move stays on the board (cross + shake) before the
 // puzzle automatically resets to its starting position.
 const WRONG_MOVE_RESET_MS = 1000
+// After a miss the engine looks for the reply that shows what's wrong with the
+// move. If it has nothing by then (a slow phone, no connection), the puzzle
+// just resets.
+const ENGINE_THINK_MS = 500
+const EXPLAIN_TIMEOUT_MS = 8000
 // Pause on a solved rush puzzle before the next one loads.
 const RUSH_SOLVED_PAUSE_MS = 450
 
@@ -101,10 +108,15 @@ export default function PuzzleBoard({
   const startTimeRef = useRef(0)
   const resetTimerRef = useRef(null)
   const replyTimerRef = useRef(null)
+  // Why the last wrong move was wrong: null, 'looking' or { text, fine }.
+  const [why, setWhy] = useState(null)
+  const [stay, setStay] = useState(false) // don't go back to the start by itself
+  const explainRef = useRef(0) // goes up to cancel an explanation still on its way
 
-  // Cancels the pending wrong-move auto-reset and opponent reply, so neither
-  // can fire into a puzzle that has since been reset or replaced.
+  // Cancels the pending wrong-move auto-reset, explanation and opponent reply,
+  // so none can fire into a puzzle that has since been reset or replaced.
   function clearTimers() {
+    explainRef.current += 1
     clearTimeout(resetTimerRef.current)
     clearTimeout(replyTimerRef.current)
     resetTimerRef.current = null
@@ -156,6 +168,7 @@ export default function PuzzleBoard({
   function setUpBoard() {
     clearTimers()
     setMoveMark(null)
+    setWhy(null)
     setPendingPromotion(null)
     const game = new Chess(puzzle.fen)
     setLastMove(game.move(uciToMoveObj(puzzle.moves[0])))
@@ -249,7 +262,7 @@ export default function PuzzleBoard({
     if (moveToUci(move) !== expected && !isMate) {
       // Wrong solution move: leave it on the board briefly so the cross and
       // shake show on the square it landed on, mark the attempt failed, then
-      // reset to the puzzle start unless "Try again" is clicked first.
+      // show the reply that punishes it.
       setFen(game.fen())
       setLastMove(move)
       playSound('wrong')
@@ -257,9 +270,8 @@ export default function PuzzleBoard({
       setHintSquare(null)
       finishFailed()
       clearTimers()
-      resetTimerRef.current = rush
-        ? setTimeout(() => onPuzzleEnd?.('failed'), WRONG_MOVE_RESET_MS * 0.7)
-        : setTimeout(retry, WRONG_MOVE_RESET_MS)
+      if (rush) resetTimerRef.current = setTimeout(() => onPuzzleEnd?.('failed'), WRONG_MOVE_RESET_MS * 0.7)
+      else explain(move, expected)
       return true
     }
 
@@ -292,6 +304,34 @@ export default function PuzzleBoard({
     }, REPLY_DELAY_MS)
 
     return true
+  }
+
+  // Plays the opponent's best answer to a wrong move and says what it does.
+  // A bar then counts down (its length is in the CSS) to the start of the puzzle.
+  async function explain(move, expected) {
+    const id = explainRef.current
+    setWhy('looking')
+    setStay(false)
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    const [result] = await Promise.all([
+      Promise.race([
+        explainMove(move.before, moveToUci(move), expected, (position) => analyse(position, ENGINE_THINK_MS)),
+        pause(EXPLAIN_TIMEOUT_MS),
+      ]).catch(() => null),
+      pause(WRONG_MOVE_RESET_MS),
+    ])
+    if (id !== explainRef.current) return
+    if (!result) {
+      retry()
+      return
+    }
+    if (result.reply) {
+      setMoveMark(null)
+      setFen(result.reply.after)
+      setLastMove(result.reply)
+      playMoveSound(result.reply)
+    }
+    setWhy(result)
   }
 
   function onPieceDrop(sourceSquare, targetSquare) {
@@ -369,6 +409,7 @@ export default function PuzzleBoard({
   function showSolution() {
     if (!gameRef.current || !puzzle) return
     clearTimers()
+    setWhy(null)
     setMoveMark(null)
     setPendingPromotion(null)
     const game = new Chess(puzzle.fen)
@@ -404,7 +445,7 @@ export default function PuzzleBoard({
     return (
       <div className="empty-state">
         <h2 className="empty-state-title">No puzzle here</h2>
-        <div>Pick one from the Puzzles page.</div>
+        <div>Pick one from the Browse page.</div>
       </div>
     )
   }
@@ -412,6 +453,8 @@ export default function PuzzleBoard({
   const viewedMove = viewed != null ? moveHistory[viewed - 1] : null
   const boardFen = viewedMove?.after ?? fen
   const highlighted = viewedMove ?? lastMove
+  // What the puzzle is about would give it away, so that waits until the end.
+  const over = viewed != null
   const solutionShown = viewed != null && status === 'incorrect'
 
   // Side to move comes straight from the FEN, so it also flips during the
@@ -430,7 +473,9 @@ export default function PuzzleBoard({
           ? 'Missed.'
           : solutionShown
             ? 'Here is the solution.'
-            : 'Not the move. Try again or see the solution.'
+            : why?.text
+              ? why.text
+              : 'Not the move. Looking at why…'
         : missed
           ? `Not quite. Have another go for ${sideLabel(orientation)}, or see the solution.`
           : `Find the best move for ${sideLabel(orientation)}.`
@@ -476,9 +521,20 @@ export default function PuzzleBoard({
 
       <div className="solve-side">
         {children}
-        <div className={`solve-status ${status}`} role="status">
+        <div className={`solve-status ${why?.fine ? 'fine' : status}`} role="status">
           {statusText}
         </div>
+        {why?.text && !stay && (
+          <div className="countdown">
+            <span>Going back to the start…</span>
+            <button className="btn btn-secondary btn-small" onClick={() => setStay(true)} type="button">
+              Stay here
+            </button>
+            <span className="countdown-track" aria-hidden="true">
+              <span className="countdown-bar" onAnimationEnd={retry} />
+            </span>
+          </div>
+        )}
         <div className="sr-only" role="status">
           {spokenMove}
         </div>
@@ -513,7 +569,8 @@ export default function PuzzleBoard({
 
         {!rush && (
         <div className="theme-tag-list">
-          {puzzle.themes.map((t) => (
+          {!over && <span className="theme-tag-note">The idea behind it shows once you're done.</span>}
+          {over && puzzle.themes.map((t) => (
             <span key={t} className="theme-tag" title={themeDescription(t)}>
               {themeLabel(t)}
             </span>
@@ -621,6 +678,7 @@ export default function PuzzleBoard({
             )}
           </div>
 
+          {over && (
           <div className="side-card">
             <h2 className="filter-section-label">Ideas explained</h2>
             <dl className="theme-glossary-list" tabIndex={0} aria-label="Ideas explained">
@@ -632,8 +690,9 @@ export default function PuzzleBoard({
               ))}
             </dl>
           </div>
+          )}
 
-          {similarPuzzles.length > 0 && (
+          {over && similarPuzzles.length > 0 && (
             <div className="side-card">
               <h2 className="filter-section-label">Similar puzzles ({themeLabel(puzzle.themes[0])})</h2>
               <div className="similar-puzzle-list">
