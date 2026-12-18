@@ -185,8 +185,11 @@ export default function PuzzleBoard({
     }
     if (!move) return false
 
-    // Exact UCI match, so promoting to the wrong piece counts as a miss.
-    if (moveToUci(move) !== expected) {
+    // Exact UCI match, so promoting to the wrong piece counts as a miss. The
+    // exception is checkmate: the data stores only one solution, but any move
+    // that mates is just as good (Lichess accepts these too).
+    const isMate = game.isCheckmate()
+    if (moveToUci(move) !== expected && !isMate) {
       // Wrong solution move: leave it on the board briefly so the cross and
       // shake show on the square it landed on, mark the attempt failed, then
       // reset to the puzzle start unless "Try again" is clicked first.
@@ -208,8 +211,8 @@ export default function PuzzleBoard({
     setHintShownThisMove(false) // and re-enable the hint button for the next move in this puzzle
     const nextIndex = moveIndex + 1
 
-    if (nextIndex >= puzzle.moves.length) {
-      setMoveIndex(nextIndex)
+    if (isMate || nextIndex >= puzzle.moves.length) {
+      setMoveIndex(puzzle.moves.length)
       finishSolved()
       return true
     }
