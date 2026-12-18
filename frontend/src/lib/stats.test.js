@@ -25,10 +25,11 @@ vi.mock('./supabaseClient', () => ({
   },
 }))
 
-import { getAllPuzzles } from './puzzleData'
+import { getAllPuzzles, loadPuzzles } from './puzzleData'
 import { STORAGE_KEY, importStats, loadStats, recordResult, resetStats, setSyncUser, syncNow } from './stats'
 import { cleanStats, defaultStats, mergeStats } from './statsMerge'
 
+await loadPuzzles()
 const puzzles = getAllPuzzles()
 const entry = (id, ts, result = 'solved') => ({ id, ts, result, themes: ['fork'], rating: 1500 })
 const blob = (over) => ({ ...defaultStats(), ...over })
