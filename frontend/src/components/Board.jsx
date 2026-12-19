@@ -27,13 +27,15 @@ function piecesOf(fen) {
 }
 
 // The squares the piece on this square can legally move to.
-function targetsOf(fen, square) {
+function targetsOf(fen, square, movesFrom) {
   try {
-    return new Set(new Chess(fen).moves({ square, verbose: true }).map((m) => m.to))
+    return new Set(movesFrom(new Chess(fen), square).map((m) => m.to))
   } catch {
     return new Set()
   }
 }
+
+const normalMoves = (game, square) => game.moves({ square, verbose: true })
 
 // What each square needs to know, read through context so BoardSquare can
 // stay a stable module-level component (if it were redefined on every render,
@@ -69,15 +71,16 @@ const BoardSquare = forwardRef(function BoardSquare({ children, square, style },
 
 // The chess board, playable by dragging, clicking or keyboard: Tab to reach
 // it, arrow keys to move around, Enter to pick up a piece and put it down.
+// movesFrom(game, square): the legal moves, for games with other rules.
 // mark: { square, kind: 'correct' | 'wrong' }, where the last move landed.
-export default function Board({ position, orientation, interactive, selected, mark = null, onSquareClick, ...rest }) {
+export default function Board({ position, orientation, interactive, selected, mark = null, movesFrom = normalMoves, onSquareClick, ...rest }) {
   const boxRef = useRef(null)
   const [current, setCurrent] = useState(null)
   const pieces = useMemo(() => piecesOf(position), [position])
   const [dragged, setDragged] = useState(null)
   useEffect(() => setDragged(null), [position])
   const picked = interactive ? (dragged ?? selected) : null
-  const targets = useMemo(() => (picked ? targetsOf(position, picked) : new Set()), [position, picked])
+  const targets = useMemo(() => (picked ? targetsOf(position, picked, movesFrom) : new Set()), [position, picked, movesFrom])
   const start = orientation === 'white' ? 'e2' : 'e7'
 
   function onKeyDown(e, square) {

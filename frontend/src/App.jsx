@@ -3,6 +3,7 @@ import Nav from './components/Nav'
 import Week from './components/Week'
 import Topics from './components/Topics'
 import KingOfTheHill from './components/KingOfTheHill'
+import RacingKings from './components/RacingKings'
 import FilterPanel from './components/FilterPanel'
 import PuzzleList from './components/PuzzleList'
 import PuzzleBoard from './components/PuzzleBoard'
@@ -46,6 +47,7 @@ const PAGE_TITLES = {
   rush: 'Puzzle Rush',
   race: 'Puzzle race',
   hill: 'King of the Hill',
+  racing: 'Racing Kings',
   stats: 'Your stats',
 }
 
@@ -326,6 +328,7 @@ export default function App() {
       </>
     ),
     hill: () => <KingOfTheHill id={arg} />,
+    racing: () => <RacingKings id={arg} />,
     rush: () => <PuzzleRush key="rush" stats={stats} onStatsChange={setStats} />,
     race: () => <PuzzleRush key={arg ?? 'none'} code={arg ?? 'none'} stats={stats} onStatsChange={setStats} />,
     stats: () => (

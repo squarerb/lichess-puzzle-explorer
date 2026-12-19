@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js'
 import Board from './Board'
 import { recordResult } from '../lib/stats'
@@ -8,6 +8,7 @@ import { playSound, preloadSounds } from '../lib/sound'
 import { analyse } from '../lib/engine'
 import { explainMove } from '../lib/explain'
 import { HILL, LEVELS, explainHillMove, levelOf, reachesHill } from '../lib/hill'
+import { GOALS, LEVELS as RACING_LEVELS, explainRacingMove, racingMoves, racingResult, studyUrl } from '../lib/racing'
 import { difficultyName, themeLabel } from '../lib/topics'
 
 // How long a wrong move stays on the board (cross + shake) before the
@@ -37,6 +38,7 @@ const PROMOTIONS = [
 
 const LAST_MOVE_STYLE = { backgroundColor: 'rgba(247, 206, 70, 0.6)' }
 // Blue, as gold already means the last move and the King of the Hill centre.
+const EIGHTH_RANK = [...'abcdefgh'].map((file) => `${file}8`)
 const HINT_STYLE = { backgroundColor: '#5b9be6' }
 
 function isPromotionMove(game, from, to) {
@@ -66,6 +68,12 @@ function playMoveSound(move) {
   playSound(move.captured ? 'capture' : 'move')
 }
 
+const lichessUser = (name) => (
+  <a href={`https://lichess.org/@/${name}`} target="_blank" rel="noreferrer">
+    {name}
+  </a>
+)
+
 function moveToUci(move) {
   return move.from + move.to + (move.promotion ? move.promotion : '')
 }
@@ -79,6 +87,10 @@ function moveToUci(move) {
 // of the side column (the rush HUD).
 // hill: a King of the Hill puzzle. Nothing goes into the stats either; onResult
 // gets 'solved' or 'failed' instead.
+// racing: a Racing Kings puzzle, with no stats either. Most start with the
+// player's move, so moves[0] is null. `also` and `bad` list the other moves
+// that work and the answers to those that don't, for each move to find, and
+// `rest` is how the game goes on, to look through afterwards.
 export default function PuzzleBoard({
   puzzle,
   onNext,
@@ -88,14 +100,21 @@ export default function PuzzleBoard({
   autoNext = true, // move on by itself after a solve, unless the player stays
   rush = false,
   hill = false,
+  racing = false,
   onPuzzleEnd,
   children,
 }) {
+  const variant = hill || racing
+  const firstView = puzzle?.moves[0] ? 1 : 0 // where stepping back through the moves ends
   const gameRef = useRef(null)
   const [fen, setFen] = useState('')
   const [moveIndex, setMoveIndex] = useState(1)
   const [status, setStatus] = useState('thinking') // thinking | correct | incorrect
-  const [orientation, setOrientation] = useState('white')
+  const [solver, setSolver] = useState('white')
+  // Both kings run up the board in Racing Kings, so it is never turned round.
+  const orientation = racing ? 'white' : solver
+  const [gaveCheck, setGaveCheck] = useState(false) // tried a check, which Racing Kings forbids
+  const [otherWay, setOtherWay] = useState(false) // solved with a move that isn't the main line's
   const [resultRecorded, setResultRecorded] = useState(false)
   const [hintSquare, setHintSquare] = useState(null)
   const [hintShownThisMove, setHintShownThisMove] = useState(false)
@@ -137,11 +156,11 @@ export default function PuzzleBoard({
   }, [])
 
   function viewMove(count) {
-    const next = Math.min(Math.max(count, 1), moveHistory.length)
+    const next = Math.min(Math.max(count, firstView), moveHistory.length)
     if (next === viewed) return
     setMoveMark(null)
     setViewed(next)
-    playMoveSound(moveHistory[next - 1])
+    if (next > 0) playMoveSound(moveHistory[next - 1])
   }
 
   function stepTo(count) {
@@ -183,7 +202,7 @@ export default function PuzzleBoard({
     setWhy(null)
     setPendingPromotion(null)
     const game = new Chess(puzzle.fen)
-    setLastMove(game.move(uciToMoveObj(puzzle.moves[0])))
+    setLastMove(puzzle.moves[0] ? game.move(uciToMoveObj(puzzle.moves[0])) : null)
     gameRef.current = game
     setFen(game.fen())
     setMoveHistory(game.history({ verbose: true }))
@@ -195,6 +214,8 @@ export default function PuzzleBoard({
     setSelectedSquare(null)
     setViewed(null)
     setPlaying(false)
+    setGaveCheck(false)
+    setOtherWay(false)
     return game
   }
 
@@ -202,7 +223,7 @@ export default function PuzzleBoard({
     if (!puzzle) return
     const game = setUpBoard()
     setResultRecorded(false)
-    setOrientation(game.turn() === 'w' ? 'white' : 'black')
+    setSolver(game.turn() === 'w' ? 'white' : 'black')
     setMissed(false)
     setSolveTimeMs(null)
     setCopied(false)
@@ -219,7 +240,7 @@ export default function PuzzleBoard({
   const playerMovesSoFar = Math.floor(moveIndex / 2)
 
   const similarPuzzles = useMemo(() => {
-    if (!puzzle || hill) return []
+    if (!puzzle || variant) return []
     const topTheme = puzzle.themes[0]
     const candidates = getAllPuzzles().filter((p) => p.id !== puzzle.id && p.themes.includes(topTheme))
     return sampleWithoutReplacement(candidates, 4)
@@ -228,8 +249,8 @@ export default function PuzzleBoard({
   // Only the first result on a puzzle counts, and its time runs from when the
   // puzzle appeared.
   function record(result) {
-    if (hill) onResult?.(result)
-    if (resultRecorded || rush || hill) return
+    if (variant) onResult?.(result)
+    if (resultRecorded || rush || variant) return
     const timeMs = Date.now() - startTimeRef.current
     const updated = recordResult(puzzle, result, { hintUsed: hintUsedThisPuzzle, timeMs })
     setResultRecorded(true)
@@ -268,12 +289,19 @@ export default function PuzzleBoard({
       return false
     }
     if (!move) return false
+    if (racing && game.isCheck()) {
+      game.undo()
+      setGaveCheck(true)
+      return false
+    }
+    setGaveCheck(false)
 
     // Exact UCI match, so promoting to the wrong piece counts as a miss. The
     // exception is checkmate: the data stores only one solution, but any move
     // that mates (or climbs the hill) is just as good (Lichess accepts these too).
-    const isWin = game.isCheckmate() || (hill && reachesHill(move))
-    if (moveToUci(move) !== expected && !isWin) {
+    const isWin = game.isCheckmate() || (hill && reachesHill(move)) || (racing && racingResult(game) === move.color)
+    const isOther = racing && puzzle.also[(moveIndex - 1) / 2].includes(moveToUci(move))
+    if (moveToUci(move) !== expected && !isWin && !isOther) {
       // Wrong solution move: leave it on the board briefly so the cross and
       // shake show on the square it landed on, mark the attempt failed, then
       // show the reply that punishes it.
@@ -298,9 +326,11 @@ export default function PuzzleBoard({
     setHintShownThisMove(false) // and re-enable the hint button for the next move in this puzzle
     const nextIndex = moveIndex + 1
 
-    if (isWin || nextIndex >= puzzle.moves.length) {
+    if (isWin || isOther || nextIndex >= puzzle.moves.length) {
       setMoveIndex(puzzle.moves.length)
+      setOtherWay(isOther)
       finishSolved()
+      if (racing && moveToUci(move) === expected) addRest(game)
       return true
     }
 
@@ -320,6 +350,12 @@ export default function PuzzleBoard({
     return true
   }
 
+  // Adds the moves after the puzzle's end to the list, without showing them yet.
+  function addRest(game) {
+    for (const uci of puzzle.rest) game.move(uciToMoveObj(uci))
+    setMoveHistory(game.history({ verbose: true }))
+  }
+
   // Plays the opponent's best answer to a wrong move and says what it does.
   // A bar then counts down (its length is in the CSS) to taking the move back.
   async function explain(move, expected) {
@@ -331,7 +367,9 @@ export default function PuzzleBoard({
       Promise.race([
         hill
           ? explainHillMove(move.before, moveToUci(move))
-          : explainMove(move.before, moveToUci(move), expected, (position) => analyse(position, ENGINE_THINK_MS)),
+          : racing
+            ? explainRacingMove(move.before, moveToUci(move), puzzle.goal, puzzle.bad[(moveIndex - 1) / 2][moveToUci(move)])
+            : explainMove(move.before, moveToUci(move), expected, (position) => analyse(position, ENGINE_THINK_MS)),
         pause(EXPLAIN_TIMEOUT_MS),
       ]).catch(() => null),
       pause(WRONG_MOVE_RESET_MS),
@@ -430,21 +468,22 @@ export default function PuzzleBoard({
     setPendingPromotion(null)
     const game = new Chess(puzzle.fen)
     for (const uci of puzzle.moves) {
-      game.move(uciToMoveObj(uci))
+      if (uci) game.move(uciToMoveObj(uci))
     }
     gameRef.current = game
+    if (racing) addRest(game)
     setFen(game.fen())
     setMoveHistory(game.history({ verbose: true }))
     setMoveIndex(puzzle.moves.length)
     setHintSquare(null)
     setSelectedSquare(null)
-    setViewed(1)
+    setViewed(firstView)
     setPlaying(true)
     finishFailed()
   }
 
   async function copyLink() {
-    const url = `${window.location.origin}${import.meta.env.BASE_URL}#/${hill ? 'hill' : 'puzzle'}/${puzzle.id}`
+    const url = `${window.location.origin}${import.meta.env.BASE_URL}#/${hill ? 'hill' : racing ? 'racing' : 'puzzle'}/${puzzle.id}`
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
@@ -457,13 +496,13 @@ export default function PuzzleBoard({
   function takeBack() {
     clearTimers()
     const game = gameRef.current
-    if (game.history().length > moveIndex) game.undo()
+    if (game.history().length + 1 - firstView > moveIndex) game.undo()
     setMoveMark(null)
     setWhy(null)
     setSelectedSquare(null)
     setHintShownThisMove(false)
     setFen(game.fen())
-    setLastMove(game.history({ verbose: true }).at(-1))
+    setLastMove(game.history({ verbose: true }).at(-1) ?? null)
     setStatus('thinking')
   }
 
@@ -491,23 +530,37 @@ export default function PuzzleBoard({
   const countingDown = movingOn || (why?.text && !stay)
 
   const viewedMove = viewed != null ? moveHistory[viewed - 1] : null
-  const boardFen = viewedMove?.after ?? fen
-  const highlighted = viewedMove ?? lastMove
+  const boardFen = viewed === 0 ? puzzle.fen : (viewedMove?.after ?? fen)
+  const highlighted = viewed === 0 ? null : (viewedMove ?? lastMove)
   // What the puzzle is about would give it away, so that waits until the end.
   const over = viewed != null
   const solutionShown = viewed != null && status === 'incorrect'
 
   // Side to move comes straight from the FEN, so it also flips during the
-  // opponent's automatic reply. The solver always plays `orientation`.
+  // opponent's automatic reply. The player is always `solver`.
   const sideToMove = boardFen.split(' ')[1] === 'b' ? 'black' : 'white'
   const sideLabel = (c) => (c === 'white' ? 'White' : 'Black')
+
+  function racingEnding() {
+    if (otherWay) return '. Your move works too.'
+    const result = lastMove && racingResult(new Chess(lastMove.after))
+    if (result === solver[0]) return '. Your king won the race.'
+    if (result === 'draw') return ". It's a draw."
+    if (puzzle.goal === 'best') return '. That was the best move.'
+    return puzzle.goal === 'win' ? `. ${sideLabel(solver)} is winning from here.` : '. The draw is safe from here.'
+  }
+
+  // Racing Kings: the moves after the puzzle's end are only there to look at.
+  const solvedAt = racing && moveHistory.length > puzzle.moves.length - 1 + firstView ? puzzle.moves.length - 1 + firstView : moveHistory.length
+  const hasRest = solvedAt < moveHistory.length
+  const inRest = viewed != null && viewed > solvedAt
 
   const timeText = solveTimeMs != null ? ` in ${(solveTimeMs / 1000).toFixed(1)}s` : ''
   const statusText =
     status === 'correct'
       ? missed
-        ? 'Solved on a retry.'
-        : `Solved${timeText}${hintUsedThisPuzzle ? ' (hint used)' : ''}${!hill ? ' — nice tactic.' : lastMove && reachesHill(lastMove) ? '. Your king is on the hill.' : '. Checkmate.'}`
+        ? `Solved on a retry${racing ? racingEnding() : '.'}`
+        : `Solved${timeText}${hintUsedThisPuzzle ? ' (hint used)' : ''}${racing ? racingEnding() : !hill ? ' — nice tactic.' : lastMove && reachesHill(lastMove) ? '. Your king is on the hill.' : '. Checkmate.'}`
       : status === 'incorrect'
         ? rush
           ? 'Missed.'
@@ -516,12 +569,16 @@ export default function PuzzleBoard({
             : why?.text
               ? why.text
               : 'Not the move. Looking at why…'
+        : gaveCheck
+          ? "That gives check, which isn't allowed in Racing Kings. Try something else."
         : missed
-          ? `Not quite. Have another go for ${sideLabel(orientation)}, or see the solution.`
-          : `Find the ${hill ? 'winning' : 'best'} move for ${sideLabel(orientation)}.`
+          ? `Not quite. Have another go for ${sideLabel(solver)}, or see the solution.`
+          : racing
+            ? `${GOALS[puzzle.goal]} for ${sideLabel(solver)}.`
+            : `Find the ${hill ? 'winning' : 'best'} move for ${sideLabel(solver)}.`
 
   // For screen readers: the move now on the board, unless it's the player's own.
-  const spoken = highlighted && (viewed != null || highlighted.color !== orientation[0]) ? highlighted : null
+  const spoken = highlighted && (viewed != null || highlighted.color !== solver[0]) ? highlighted : null
   const spokenMove = spoken ? `${sideLabel(spoken.color === 'w' ? 'white' : 'black')} played ${spoken.san}, from ${spoken.from} to ${spoken.to}.` : ''
 
   const squareStyles = {}
@@ -543,6 +600,11 @@ export default function PuzzleBoard({
       squareStyles[square] = { boxShadow: 'inset 0 0 0 4px #f7c862', ...squareStyles[square] }
     }
   }
+  if (racing) {
+    for (const square of EIGHTH_RANK) {
+      squareStyles[square] = { boxShadow: 'inset 0 5px 0 #f7c862', ...squareStyles[square] }
+    }
+  }
   const finalSquareStyles = Object.keys(squareStyles).length > 0 ? squareStyles : undefined
 
   return (
@@ -553,6 +615,7 @@ export default function PuzzleBoard({
           orientation={orientation}
           interactive={status === 'thinking'}
           selected={selectedSquare}
+          movesFrom={racing ? racingMoves : undefined}
           mark={moveMark}
           onSquareClick={onSquareClick}
           onPieceDrop={onPieceDrop}
@@ -605,14 +668,14 @@ export default function PuzzleBoard({
             {sideLabel(sideToMove)} to move
           </span>
           <span>
-            {hill ? LEVELS[levelOf(puzzle)].name : `${difficultyName(puzzle.rating)}, ${puzzle.rating}`}
+            {hill ? LEVELS[levelOf(puzzle)].name : racing ? RACING_LEVELS[puzzle.level].name : `${difficultyName(puzzle.rating)}, ${puzzle.rating}`}
           </span>
           <span>
             move {playerMovesSoFar} / {totalPlayerMoves}
           </span>
         </div>
 
-        {!rush && !hill && (
+        {!rush && !variant && (
         <div className="theme-tag-list">
           {!over && <span className="theme-tag-note">The idea behind it shows once you're done.</span>}
           {over && puzzle.themes.map((t) => (
@@ -648,6 +711,19 @@ export default function PuzzleBoard({
               )}
             </>
           )}
+          {status === 'correct' && hasRest && (
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setViewed(solvedAt)
+                setPlaying(true)
+              }}
+              disabled={playing}
+              type="button"
+            >
+              Watch how it ends
+            </button>
+          )}
           <button className="btn" onClick={onNext} type="button">
             {nextLabel}
           </button>
@@ -656,14 +732,14 @@ export default function PuzzleBoard({
 
         {!rush && viewed != null && (
           <div className="step-controls" role="group" aria-label="Step through the moves" {...staysOnUse}>
-            <button className="btn btn-secondary" onClick={() => stepTo(1)} disabled={viewed <= 1} aria-label="First move" type="button">
+            <button className="btn btn-secondary" onClick={() => stepTo(firstView)} disabled={viewed <= firstView} aria-label="First move" type="button">
               «
             </button>
-            <button className="btn btn-secondary" onClick={() => stepTo(viewed - 1)} disabled={viewed <= 1} aria-label="Previous move" type="button">
+            <button className="btn btn-secondary" onClick={() => stepTo(viewed - 1)} disabled={viewed <= firstView} aria-label="Previous move" type="button">
               ‹
             </button>
             <span className="step-count">
-              {viewed} / {moveHistory.length}
+              {inRest ? `${viewed - solvedAt} / ${moveHistory.length - solvedAt}` : `${viewed} / ${solvedAt}`}
             </span>
             <button className="btn btn-secondary" onClick={() => stepTo(viewed + 1)} disabled={viewed >= moveHistory.length} aria-label="Next move" type="button">
               ›
@@ -683,7 +759,9 @@ export default function PuzzleBoard({
             ) : (
               <ol className="moves-list">
                 {moveHistory.map((move, i) => (
-                  <li key={i}>
+                  <Fragment key={i}>
+                  {hasRest && i === solvedAt && <li className="moves-after-label">The puzzle ends here. How the game could go on:</li>}
+                  <li className={i >= solvedAt ? 'move-after' : undefined}>
                     {i % 2 === 0 && <span className="move-number">{Math.floor(i / 2) + 1}.</span>}
                     {viewed != null ? (
                       <button
@@ -698,6 +776,7 @@ export default function PuzzleBoard({
                       <span className="move-san">{move.san}</span>
                     )}
                   </li>
+                  </Fragment>
                 ))}
               </ol>
             )}
@@ -705,7 +784,18 @@ export default function PuzzleBoard({
 
           <div className="side-card">
             <h2 className="filter-section-label">About this puzzle</h2>
-            {!hill && (
+            {racing && puzzle.by && (
+              <p className="racing-credit">
+                {puzzle.composer ? 'Composed by ' : 'Made by '}
+                {lichessUser(puzzle.composer ?? puzzle.by)}
+                {puzzle.composer ? ', from ' : ' for '}
+                <a href={studyUrl(puzzle)} target="_blank" rel="noreferrer">
+                  a Lichess study
+                </a>
+                {puzzle.composer && <> by {lichessUser(puzzle.by)}</>}.{puzzle.ours && ' The solution was worked out with a chess engine.'}
+              </p>
+            )}
+            {!variant && (
             <div className="puzzle-info-grid">
               <span>Rating</span>
               <span>{puzzle.rating}</span>
@@ -718,6 +808,11 @@ export default function PuzzleBoard({
             <button className="auth-link copy-link" onClick={copyLink} type="button">
               {copied ? 'Link copied' : 'Copy a link to this puzzle'}
             </button>
+            {racing && (
+              <a className="source-game-link" href={puzzle.url} target="_blank" rel="noreferrer">
+                View the original {puzzle.by ? 'puzzle' : 'game'} on Lichess ↗
+              </a>
+            )}
             {puzzle.gameUrl && (
               <a className="source-game-link" href={puzzle.gameUrl} target="_blank" rel="noreferrer">
                 View original game on Lichess ↗
@@ -725,7 +820,7 @@ export default function PuzzleBoard({
             )}
           </div>
 
-          {over && !hill && (
+          {over && !variant && (
           <div className="side-card">
             <h2 className="filter-section-label">Ideas explained</h2>
             <dl className="theme-glossary-list" tabIndex={0} aria-label="Ideas explained">

@@ -16,6 +16,7 @@ A chess puzzle trainer with over 30,000 puzzles from the [Lichess puzzle databas
 - See how many you can solve in Puzzle Rush
 - Send your Rush run to a friend, who gets the same puzzles and races you whenever they like
 - Try King of the Hill puzzles, where getting your king to the centre also wins
+- Try Racing Kings puzzles, where the first king to the far side wins and checks aren't allowed
 - Track your rating, streaks and weakest themes
 - Sign in to keep your progress on all your devices
 
