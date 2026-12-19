@@ -1,10 +1,10 @@
 """Finds hard Racing Kings puzzles: exactly one move wins, and a quick look picks another.
-Run: find_racing.py engine out.json workers max_games games.pgn.zst..."""
+Run: find_puzzles.py engine out.json workers max_games games.pgn.zst..."""
 import collections, io, itertools, json, multiprocessing as mp, os, re, sys, time
 import chess, chess.engine, chess.pgn, chess.variant
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "king-of-the-hill-search"))
-import find2 as base
-from find2 import chance
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "king-of-the-hill"))
+import find_puzzles as base  # the King of the Hill one
+from find_puzzles import chance
 
 N = chess.engine.Limit
 GLANCE, LOOK, CHECK = N(nodes=1_600), N(nodes=60_000), N(nodes=1_500_000)
